@@ -245,10 +245,10 @@ class DebriefReportSection(BaseReportSection):
             for a_row in analytics:
                 an_id = a_row.get('an_id')
                 if not an_id:
-                    self.log.warn(f'No analytic ID found for analytic object: {a_row.get('id')}')
+                    self.log.warn(f'No analytic ID found for analytic object: {a_row.get("id")}')
                     continue
 
-                self.log.debug(f'  [DET] row det_id={a_row.get('det_id')} an_id={an_id} tech={tid}')
+                self.log.debug(f'  [DET] row det_id={a_row.get("det_id")} an_id={an_id} tech={tid}')
                 row_det_id = a_row.get('det_id', '').strip()
 
                 # DET matching logic
@@ -538,5 +538,6 @@ class DebriefReportSection(BaseReportSection):
         if not nums:
             # fallback: show unique AN ids joined
             uniq = sorted(set(filter(None, an_ids)))
-            return f'Analytic ( {', '.join(uniq) if uniq else '—'} )'
+            joined = ', '.join(uniq) if uniq else '—'
+            return f'Analytic ( {joined} )'
         return f'Analytic ( AN{min(nums):04d} to AN{max(nums):04d} )'

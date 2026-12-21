@@ -49,6 +49,12 @@ class DebriefGui(BaseWorld):
     async def _get_access(self, request):
         return dict(access=tuple(await self.auth_svc.get_permissions(request)))
 
+    async def _requested_operation_ids(self, request):
+        """Operation ids from the 'operations' query parameter, limited to operations the caller's access matches."""
+        requested = [o for o in request.rel_url.query.get('operations', '').split(',') if o]
+        allowed = {str(o.id) for o in await self.data_svc.locate('operations', match=await self._get_access(request))}
+        return [o for o in requested if o in allowed]
+
     @template('debrief.html')
     async def splash(self, request):
         operations = [o.display for o in
@@ -84,8 +90,7 @@ class DebriefGui(BaseWorld):
 
     async def topology(self, request):
         try:
-            operations = request.rel_url.query.get('operations', '')
-            op_ids = [o for o in operations.split(',') if o]
+            op_ids = await self._requested_operation_ids(request)
             topo = await self.debrief_svc.build_topology(op_ids)
             return web.json_response(topo)
         except Exception as e:
@@ -105,8 +110,7 @@ class DebriefGui(BaseWorld):
             if graph_type not in graphs:
                 return web.json_response({'error': f'unknown graph type: {graph_type}'}, status=400)
 
-            operations = request.rel_url.query.get('operations', '')
-            op_ids = [o for o in operations.split(',') if o]
+            op_ids = await self._requested_operation_ids(request)
             graph = await graphs[graph_type](op_ids)
             return web.json_response(graph)
         except Exception as e:

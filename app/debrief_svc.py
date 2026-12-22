@@ -1,6 +1,7 @@
 import logging
 
 from app.utility.base_service import BaseService
+from app.utility.config_util import CONTACT_SECRETS
 
 
 class DebriefService(BaseService):
@@ -11,11 +12,15 @@ class DebriefService(BaseService):
         self.data_svc = services.get('data_svc')
         self.log = logging.getLogger('debrief_svc')
 
+    def _contact_settings(self):
+        """The contact settings that the server node shows."""
+        return {k: v for k, v in self.get_config().items() if k.startswith('app.') and k not in CONTACT_SECRETS}
+
     async def build_steps_d3(self, operation_ids):
         graph_output = dict(nodes=[], links=[])
         id_store = dict(c2=0)
         graph_output['nodes'].append(dict(name="C2 Server", type='c2', label='server', id=0, img='server',
-                                          attrs={k: v for k, v in self.get_config().items() if k.startswith('app.')}))
+                                          attrs=self._contact_settings()))
 
         operations = []
         for op_id in operation_ids:
@@ -65,8 +70,7 @@ class DebriefService(BaseService):
         graph_output = dict(nodes=[], links=[])
         id_store = dict(c2=0)
         graph_output['nodes'].append(dict(name="C2 Server", type='c2', label='server', id=0, img='server',
-                                          attrs={config: value for config, value in self.get_config().items() if
-                                                 config.startswith('app.')}))
+                                          attrs=self._contact_settings()))
 
         operations = [op for op_id in operation_ids for op in await self.data_svc.locate('operations',
                                                                                          match=dict(id=op_id))]

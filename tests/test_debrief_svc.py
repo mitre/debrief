@@ -3,6 +3,7 @@ import pytest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from app.utility.config_util import CONTACT_SECRETS
 from plugins.debrief.app.debrief_svc import DebriefService
 
 
@@ -307,6 +308,21 @@ class TestBuildFactD3:
         result = await svc.build_fact_d3(['op-1'])
         rel_links = [l for l in result['links'] if l['type'] == 'relationship']
         assert len(rel_links) >= 1
+
+
+# ===========================================================================
+# the settings of the server node
+# ===========================================================================
+class TestServerNode:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize('build', ['build_steps_d3', 'build_attackpath_d3'])
+    async def test_shows_contact_settings(self, mock_services, build):
+        svc = _svc(mock_services)
+        settings = {'app.contact.http': 'http://localhost:8888', 'port': 8888, **dict.fromkeys(CONTACT_SECRETS, 'x')}
+        with patch.object(DebriefService, 'get_config', return_value=settings):
+            result = await getattr(svc, build)([])
+        server = next(node for node in result['nodes'] if node['type'] == 'c2')
+        assert server['attrs'] == {'app.contact.http': 'http://localhost:8888'}
 
 
 # ===========================================================================

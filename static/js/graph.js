@@ -302,13 +302,13 @@ function writeGraph(graph) {
         switch (d['type']) {
             case 'operation':
                 ret += 'name: ' + sanitize(d['name']) + '<br/>';
-                ret += 'op_id: ' + d['id'] + '<br/>';
+                ret += 'op_id: ' + sanitize(d['id']) + '<br/>';
                 ret += 'created: ' + d['timestamp'] + '<br/>';
                 break;
             case 'tactic':
             case 'technique_name':
                 let p = d['attrs'][d['type']]
-                ret += d['type'] + ': ' + p + '<br/>';
+                ret += sanitize(d['type']) + ': ' + sanitize(p) + '<br/>';
                 ret += 'created: ' + d['timestamp'] + '<br/>';
                 for (let attr in d['attrs']) {
                     if (attr != d['type']) {
@@ -330,9 +330,12 @@ function writeGraph(graph) {
     }
 
   function sanitize(unsafeMsg) {
-    const parser = new DOMParser();
-    let doc = parser.parseFromString(unsafeMsg, 'text/html');
-    return doc.body.innerText;
+    return String(unsafeMsg == null ? '' : unsafeMsg)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
     function getPolylineCoords(x1, y1, x2, y2) {
         let p1 = `${x1} ${y1}`;

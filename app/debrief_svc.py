@@ -247,6 +247,12 @@ class DebriefService(BaseService):
                 d3_link = dict(source=op_id, target=n['id'], type='relationship')
                 op_links.append(d3_link)
 
+    @staticmethod
+    def _may_use(operation, fact):
+        """Core tells which facts an operation leaves to the other team. A core without that rule uses them all."""
+        belongs_to_other_team = getattr(fact, 'belongs_to_other_team', None)
+        return belongs_to_other_team is None or not belongs_to_other_team(operation.access)
+
     async def build_topology(self, operation_ids):
         """Build network topology data: hosts, subnets, edges, steps grouped by host."""
         operations = []
@@ -404,7 +410,7 @@ class DebriefService(BaseService):
         knowledge_svc = self.services.get('knowledge_svc')
         for op in operations:
             all_facts = list(await op.all_facts())
-            # Also query knowledge_svc for facts in the operation's source
+            # Also query knowledge_svc for facts in the operation's source that the operation may use
             source = getattr(op, 'source', None)
             source_id = str(getattr(source, 'id', '')) if source else ''
             if knowledge_svc and source_id:
@@ -413,12 +419,14 @@ class DebriefService(BaseService):
                         criteria=dict(source=source_id, trait='remote.host.ip')
                     )
                     for kf in (kb_facts or []):
-                        all_facts.append(kf)
+                        if self._may_use(op, kf):
+                            all_facts.append(kf)
                     kb_fqdn = await knowledge_svc.get_facts(
                         criteria=dict(source=source_id, trait='remote.host.fqdn')
                     )
                     for kf in (kb_fqdn or []):
-                        all_facts.append(kf)
+                        if self._may_use(op, kf):
+                            all_facts.append(kf)
                 except Exception:
                     pass
             for fact in all_facts:

@@ -309,7 +309,7 @@ def load_attack18_cache(path: str):
 # Global single-source loader for ATT&CK v18
 # ----------------------------------------------------------------------------
 
-_attack18_global: Optional[Attack18Map] = None
+_attack18_global = None  # an Attack18Map. Not written as Optional[Attack18Map]: typing keeps the class, and its data, after a reload
 
 
 def get_attack18() -> Attack18Map:

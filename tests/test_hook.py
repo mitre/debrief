@@ -1,7 +1,12 @@
 """Tests for hook.py — plugin registration, and a start that downloads nothing."""
 import asyncio
+import gc
+import importlib
 import os
 import socket
+import sys
+import weakref
+from pathlib import Path
 
 import pytest
 from unittest.mock import MagicMock, patch
@@ -112,3 +117,31 @@ class TestStartDownloadsNothing:
 
     def test_the_attack_file_comes_with_the_plugin(self):
         assert os.path.getsize(CACHE_PATH) > 0
+
+
+class TestReloadLeavesNothing:
+    """`live` promises a reload. The old code has to go then, and with it the ATT&CK data that it has read."""
+
+    @staticmethod
+    def _names():
+        return [name for name in sys.modules if name == 'plugins.debrief' or name.startswith('plugins.debrief.')]
+
+    def test_no_class_or_function_of_the_old_code_is_kept(self):
+        import plugins
+        loaded, package = {name: sys.modules.pop(name) for name in self._names()}, plugins.debrief
+        folder, old = Path(hook.__file__).parent, {}
+        paths = [path.relative_to(folder) for path in folder.rglob('*.py')]
+        try:
+            for path in [path for path in paths if path.parts[0] != 'tests']:
+                module = importlib.import_module('.'.join(('plugins.debrief', *path.with_suffix('').parts)))
+                old.update({'%s.%s' % (module.__name__, name): weakref.ref(thing) for name, thing in vars(module).items()
+                            if getattr(thing, '__module__', None) == module.__name__ and callable(thing)})
+            del module
+        finally:
+            for name in self._names():
+                del sys.modules[name]
+            sys.modules.update(loaded)
+            plugins.debrief = package
+        gc.collect()
+        assert len(old) >= 30 and 'plugins.debrief.attack_mapper.Attack18Map' in old
+        assert [name for name, thing in old.items() if thing() is not None] == []

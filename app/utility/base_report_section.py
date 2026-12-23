@@ -1,5 +1,6 @@
 import logging
 
+from html import escape
 from reportlab.lib import colors
 from reportlab.lib.units import inch
 from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
@@ -14,6 +15,9 @@ PORTRAIT_CONTENT_WIDTH = 7.0 * inch
 PORTRAIT_CONTENT_HEIGHT = 8.8 * inch
 # Tallest graph that still fits on a portrait page below its title and description
 MAX_GRAPH_HEIGHT = 7.0 * inch
+# Longest text of one table cell; the time to lay a cell out grows with the square of its length
+MAX_CELL_TEXT = 5000
+CELL_TEXT_CUT = '... <font color="maroon"><i>(Text exceeds table cell character limit)</i></font>'
 
 SVGLIB_MISSING = ('Graph not included: the "svglib" package is not installed. '
                   'Install it with: pip install -r plugins/debrief/requirements.txt')
@@ -98,10 +102,10 @@ class BaseReportSection:
         for row in data[1:]:
             processed_row = []
             for val in row:
-                if isinstance(val, Paragraph):
-                    processed_row.append(val)
-                else:
-                    processed_row.append(Story.get_table_object(val, escape_html=escape_html))
+                cell = val if isinstance(val, Paragraph) else Story.get_table_object(val, escape_html=escape_html)
+                if isinstance(cell, Paragraph) and len(cell.getPlainText()) > MAX_CELL_TEXT:
+                    cell = Paragraph(escape(cell.getPlainText()[:MAX_CELL_TEXT]) + CELL_TEXT_CUT, cell.style)
+                processed_row.append(cell)
             processed_rows.append(processed_row)
         data[1:] = processed_rows
         tbl = ReportTable(data, colWidths=col_widths, repeatRows=1)

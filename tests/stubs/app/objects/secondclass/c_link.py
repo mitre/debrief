@@ -12,11 +12,11 @@ class Link:
         self.ability = ability
         self.executor = executor
         self.status = kwargs.get('status', -3)
-        self.host = kwargs.get('host', '')
-        self.pid = 0
+        self.host = kwargs.get('host')
+        self.pid = None
         self.decide = kwargs.get('decide', datetime.now())
         self.collect = kwargs.get('collect', None)
-        self.finish = kwargs.get('finish', '')
+        self.finish = kwargs.get('finish')
         self.unique = kwargs.get('unique', str(id(self)))
         self.id = self.unique
         self.cleanup = kwargs.get('cleanup', 0)

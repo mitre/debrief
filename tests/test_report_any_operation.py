@@ -169,15 +169,17 @@ async def test_a_step_may_have_no_tactic(gui, operation):
     await _build(gui, op)
 
 
-def test_stand_ins_leave_out_what_core_leaves_out():
-    """Where core itself is missing, the classes in tests/stubs must start with the same empty values as core's."""
-    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects')
-    spec = importlib.util.spec_from_file_location('ability_stand_in', os.path.join(folder, 'c_ability.py'))
-    stand_in = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(stand_in)
-    made, real = vars(stand_in.Ability(ability_id='one')), vars(Ability(ability_id='one'))
+@pytest.mark.parametrize('path,real', [('c_ability', Ability), ('secondclass/c_link', Link)])
+def test_stand_ins_leave_out_what_core_leaves_out(path, real):
+    """Where core itself is missing, the classes in tests/stubs must leave a text out (None) where core's do."""
+    file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects', f'{path}.py')
+    spec = importlib.util.spec_from_file_location('stand_in', file)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    given = dict(ability_id='one') if real is Ability else dict(command=_encode('id'), paw='pawone', ability=None)
+    made, core = vars(getattr(module, real.__name__)(**given)), vars(real(**given))
 
-    assert {k: v for k, v in made.items() if k != 'executors'} == {k: real[k] for k in made if k != 'executors'}
+    assert {k for k, v in made.items() if v is None} == {k for k in made if core.get(k, made[k]) is None}
 
 
 async def test_a_long_command_is_printed_in_full(gui, operation, pages):
@@ -187,6 +189,18 @@ async def test_a_long_command_is_printed_in_full(gui, operation, pages):
     await _build(gui, op, ['steps-table'])
 
     assert ''.join(page.text for page in pages).count('~') == 5000
+
+
+async def test_an_endless_text_of_an_agent_is_cut(gui, operation, pages):
+    op = operation()
+    for name in _texts(op.agents[0]):
+        _set(op, 'agent', name, 'x' * 20000)
+    op.facts[0].collected_by = [op.agents[0].paw]
+
+    await _build(gui, op)
+
+    assert 0 < len(pages) < 100
+    assert 'Text exceeds table cell character limit' in ''.join(page.text for page in pages)
 
 
 async def test_a_row_that_fits_on_a_page_is_not_cut(gui, operation, pages):

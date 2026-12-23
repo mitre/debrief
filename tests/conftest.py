@@ -12,7 +12,15 @@ from enum import Enum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from plugins.debrief.attack_mapper import Attack18Map
+# In the plugins folder of Caldera the tests use its own classes. tests/stubs only stands in for them elsewhere.
+TESTS = os.path.dirname(os.path.abspath(__file__))
+CALDERA = os.path.dirname(os.path.dirname(os.path.dirname(TESTS)))
+IN_CALDERA = os.path.isfile(os.path.join(CALDERA, 'app', 'service', 'contact_svc.py'))
+if IN_CALDERA:
+    sys.path[:] = [CALDERA] + [path for path in sys.path if os.path.abspath(path) != os.path.join(TESTS, 'stubs')]
+
+from app.utility.base_world import BaseWorld  # noqa: E402
+from plugins.debrief.attack_mapper import Attack18Map  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -167,6 +175,15 @@ def _make_operation(name='TestOp', agents=None, chain=None, source=None,
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def caldera_settings(monkeypatch):
+    """The settings that Caldera is shipped with, where the tests use its own classes."""
+    if IN_CALDERA:
+        files = dict(main='default', agents='agents', payloads='payloads')
+        monkeypatch.setattr(BaseWorld, '_app_configuration', {
+            name: BaseWorld.strip_yml(os.path.join(CALDERA, 'conf', f'{file}.yml'))[0] for name, file in files.items()})
+
 
 @pytest.fixture
 def make_ability():

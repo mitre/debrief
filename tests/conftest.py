@@ -186,6 +186,12 @@ def caldera_settings(monkeypatch):
 
 
 @pytest.fixture
+def needs_caldera():
+    if not IN_CALDERA:
+        pytest.skip('needs Caldera: run this test in the plugins folder of Caldera')
+
+
+@pytest.fixture
 def make_ability():
     return _make_ability
 

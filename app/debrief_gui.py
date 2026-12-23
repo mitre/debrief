@@ -362,7 +362,8 @@ class DebriefGui(BaseWorld):
                     operations=operations,
                     agents=agents,
                     graph_files=graph_files,
-                    selected_sections=sections
+                    selected_sections=sections,
+                    file_svc=self.file_svc
                 )
                 if section == 'ttps-detections' and not _landscape_locked and not detections_only:
                     story_obj.append(UseTemplateMarker('LandscapeFirst'), spacing=0)

@@ -21,11 +21,10 @@ class Link:
         self.id = self.unique
         self.cleanup = kwargs.get('cleanup', 0)
         self.facts = kwargs.get('facts', [])
+        self.output = False
         self.created = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
 
     @staticmethod
-    def decode_bytes(encoded_cmd):
-        try:
-            return base64.b64decode(encoded_cmd).decode('utf-8')
-        except Exception:
-            return str(encoded_cmd)
+    def decode_bytes(encoded_cmd, strip_newlines=True):
+        decoded = base64.b64decode(encoded_cmd).decode('utf-8', errors='ignore')
+        return decoded.replace('\r\n', '').replace('\n', '') if strip_newlines else decoded

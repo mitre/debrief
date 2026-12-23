@@ -1,3 +1,4 @@
+import json
 import logging
 
 from html import escape
@@ -10,6 +11,7 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection
 
 OUTPUT_CHAR_LIMIT = 500
 TRUNCATED_MSG = '... <font color="maroon"><i>(output truncated)</i></font>'
+UNREADABLE_MSG = '<font color="maroon"><i>(the stored output cannot be read)</i></font>'
 _OUTPUT_STYLE = ParagraphStyle(name='StepOutput', fontSize=8, wordWrap='CJK')
 
 
@@ -30,7 +32,7 @@ class DebriefReportSection(BaseReportSection):
             return flowable_list
 
         for op in kwargs.get('operations', []):
-            table = self._generate_output_table(op)
+            table = self._generate_output_table(op, kwargs['file_svc'])
             if table is None:
                 continue  # skip section entirely when no output captured
             flowable_list.append(
@@ -43,17 +45,13 @@ class DebriefReportSection(BaseReportSection):
 
         return flowable_list
 
-    def _generate_output_table(self, operation):
+    def _generate_output_table(self, operation, file_svc):
         data = [['Step', 'Status', 'Agent', 'Output']]
         for link in operation.chain:
-            output = self._get_output(link)
-            if not output:
+            output_html = self._get_output(link, file_svc)
+            if not output_html:
                 continue
-            if len(output) > OUTPUT_CHAR_LIMIT:
-                output_html = escape(output[:OUTPUT_CHAR_LIMIT]) + TRUNCATED_MSG
-            else:
-                output_html = escape(output)
-            # Wrap output as a pre-built Paragraph so markup (TRUNCATED_MSG) is preserved
+            # Wrap output as a pre-built Paragraph so its markup (line breaks, TRUNCATED_MSG) is preserved
             # while other cells use default escaping via escape_html=True
             output_para = Paragraph(output_html, _OUTPUT_STYLE)
             data.append([
@@ -68,14 +66,24 @@ class DebriefReportSection(BaseReportSection):
 
         return self.generate_table(data, [1.2*inch, .6*inch, .6*inch, 4.6*inch])
 
-    def _get_output(self, link):
-        """Decode link output, returning empty string if unavailable."""
-        raw = getattr(link, 'output', None)
-        if not raw:
+    def _get_output(self, link, file_svc):
+        """Return the stored output of a link as markup, cut at OUTPUT_CHAR_LIMIT, or an empty string if it has none."""
+        # link.output only says whether there is any output. The text is in the result file.
+        if not getattr(link, 'output', None):
             return ''
         try:
-            decoded = link.decode_bytes(raw)
-            return decoded.strip() if decoded else ''
-        except Exception:
-            self.log.debug(f'Could not decode output for link {getattr(link, "id", "?")}')
-            return ''
+            output = self._read_stdout(link, file_svc)
+        except Exception as e:
+            self.log.warning('Could not read the stored output of link %s: %r', link.id, e)
+            return UNREADABLE_MSG
+        output_html = '<br/>'.join(escape(output[:OUTPUT_CHAR_LIMIT]).splitlines())
+        return output_html + TRUNCATED_MSG if len(output) > OUTPUT_CHAR_LIMIT else output_html
+
+    @staticmethod
+    def _read_stdout(link, file_svc):
+        raw = file_svc.read_result_file(link.unique)
+        result = json.loads(link.decode_bytes(raw))
+        if isinstance(result, dict) and isinstance(result.get('stdout'), str):
+            return result['stdout'].strip()
+        # Older versions stored the bare output. Here that was JSON by itself, for example a number
+        return link.decode_bytes(raw, strip_newlines=False).strip()

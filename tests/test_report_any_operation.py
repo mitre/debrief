@@ -4,6 +4,7 @@ The tests find the report sections in the plugin's folder and the texts in the o
 new field is covered without a change here.
 """
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -19,6 +20,7 @@ from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.pdfgen.canvas import Canvas
+from reportlab.platypus import Paragraph, Table
 
 import plugins.debrief.app.debrief_gui as debrief_gui
 
@@ -31,8 +33,10 @@ SECTION_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'app', 'debrief-sections'
 
 # Counted on the day this test was written; lower one only with a reason
 MIN_SECTIONS = 13
-MIN_TEXTS = 41
+MIN_TEXTS = 44
 MIN_GRAPH_SECTIONS = 5
+MIN_COLUMNS = 44
+SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
 # Longer than a page in the widest column of any table
 LONG = 'long text ' * 500
@@ -85,11 +89,12 @@ def operation(make_operation, make_fact):
                     setattr(obj, name, f'{name} of {type(obj).__name__}')
         ability.technique_id = 'T1082'
         link = Link(command=_encode('whoami'), paw=agent.paw, ability=ability, id='link-one')
-        link.finish, link.output = '2026-01-01T08:00:00Z', _encode('root')
+        link.finish, link.output = '2026-01-01T08:00:00Z', True
         bare_link = Link(command=_encode('id'), paw='pawtwo', ability=Ability(ability_id='two', tactic='collection'))
         facts = [make_fact(links=[link.id], collected_by=[agent.paw])]
         op = make_operation(agents=[agent, Agent(paw='pawtwo')], chain=[link, bare_link], facts=facts)
         op.facts = facts
+        op.result = SimpleNamespace(stdout='root', stderr='a warning', exit_code='0')  # what the file of the first step holds
         return op
     return make
 
@@ -103,6 +108,7 @@ OBJECTS = {
     'step': lambda o: o.chain[0],
     'ability': lambda o: o.chain[0].ability,
     'fact': lambda o: o.facts[0],
+    'result': lambda o: o.result,
 }
 # The same kinds as their class makes them when nothing is given; the others are plain stand-ins without a class
 BARE_OBJECTS = {'agent': lambda o: o.agents[1], 'step': lambda o: o.chain[1], 'ability': lambda o: o.chain[1].ability}
@@ -112,7 +118,7 @@ def _set(operation, kind, name, value):
     obj = OBJECTS[kind](operation)
     if name == 'paw':
         operation.agents[0].paw = operation.chain[0].paw = value
-    elif name in ('command', 'output') and value:
+    elif name == 'command' and value:
         setattr(obj, name, _encode(value))
     else:
         setattr(obj, name, value)
@@ -120,6 +126,7 @@ def _set(operation, kind, name, value):
 
 async def _build(gui, operation, sections=None):
     sections = sections or [s['key'] for s in gui.report_section_names]
+    gui.file_svc = SimpleNamespace(read_result_file=lambda _: _encode(json.dumps(vars(operation.result))))
     return await gui._build_pdf([operation], gui._get_runtime_agents([operation]), 'report', sections, None)
 
 
@@ -137,6 +144,37 @@ def test_every_section_file_is_in_the_report(gui):
 
     assert len(files) >= MIN_SECTIONS
     assert len(gui.report_section_modules) == len(files)
+
+
+def _data_tables(flowables):
+    """The tables that start with column names. The others are title bars."""
+    for flowable in flowables:
+        if isinstance(flowable, Table) and len(flowable._cellvalues[0]) > 1 and isinstance(flowable._cellvalues[0][0], str):
+            yield flowable
+        yield from _data_tables(getattr(flowable, '_content', []))
+
+
+async def test_every_table_is_filled(gui, operation, monkeypatch):
+    """A table that is missing, or has a column that is always empty, does not find what the operation holds."""
+    op, story, failures, columns = operation(), [], [], 0
+    op.agents[0].platform = 'windows'  # as in the ATT&CK data
+    monkeypatch.setattr(debrief_gui.TemplateSwitchDoc, 'build', lambda doc, flowables, **_: story.extend(flowables))
+
+    for section in [s['key'] for s in gui.report_section_names]:
+        story.clear()
+        await _build(gui, op, [section])
+        tables = list(_data_tables(story))
+        if bool(tables) == (section in SECTIONS_WITHOUT_TABLE):
+            failures.append(f'{section}: {len(tables)} tables')
+        for table in tables:
+            for number, column in enumerate(zip(*table._cellvalues)):
+                cells = [cell.getPlainText() if isinstance(cell, Paragraph) else cell for cell in column[table.repeatRows or 1:]]
+                columns += 1
+                if not any(cells):
+                    failures.append(f'{section}: column {number + 1} is empty')
+
+    assert failures == []
+    assert columns >= MIN_COLUMNS
 
 
 async def test_every_text_may_be_long_or_left_out(gui, operation, pages):

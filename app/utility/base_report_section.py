@@ -104,7 +104,8 @@ class BaseReportSection:
             for val in row:
                 cell = val if isinstance(val, Paragraph) else Story.get_table_object(val, escape_html=escape_html)
                 if isinstance(cell, Paragraph) and len(cell.getPlainText()) > MAX_CELL_TEXT:
-                    cell = Paragraph(escape(cell.getPlainText()[:MAX_CELL_TEXT]) + CELL_TEXT_CUT, cell.style)
+                    text = ''.join('\n' if getattr(f, 'lineBreak', False) else getattr(f, 'text', '') for f in cell.frags)
+                    cell = Paragraph(escape(text[:MAX_CELL_TEXT]).replace('\n', '<br/>') + CELL_TEXT_CUT, cell.style)
                 processed_row.append(cell)
             processed_rows.append(processed_row)
         data[1:] = processed_rows

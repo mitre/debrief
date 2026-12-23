@@ -7,6 +7,7 @@ import pytest
 from unittest.mock import patch, MagicMock
 
 from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import Paragraph
 from reportlab.platypus.flowables import KeepTogetherSplitAtTop
 
 from plugins.debrief.app.utility.base_report_section import BaseReportSection, SVGLIB_MISSING
@@ -150,3 +151,22 @@ def test_module_imports_without_svglib(without_svglib, monkeypatch):
     module = importlib.import_module(name)
 
     assert module.BaseReportSection.__name__ == 'BaseReportSection'
+
+
+@pytest.mark.parametrize('value', [
+    'one text ' * 2000,
+    [f'item {i} <a&b>' for i in range(2000)],
+    {f'key {i}': ['x', 'y'] for i in range(2000)},
+    Paragraph('<br />'.join(f'command {i} &lt;a&amp;b&gt;' for i in range(2000))),
+], ids=['text', 'list', 'dict', 'paragraph'])
+def test_a_cut_cell_shows_the_first_lines_of_the_whole_one(value):
+    def lines(limit):
+        with patch('plugins.debrief.app.utility.base_report_section.MAX_CELL_TEXT', limit):
+            cell = BaseReportSection.generate_table([['Header'], [value]], [200])._cellvalues[1][0]
+        return ''.join('\n' if getattr(f, 'lineBreak', False) else f.text for f in cell.frags).split('\n')
+
+    *cut, last = lines(5000)
+    whole = lines(10 ** 9)
+    start, note = last.split('...')
+    assert cut == whole[:len(cut)]
+    assert whole[len(cut)].startswith(start) and 'exceeds' in note

@@ -1,0 +1,248 @@
+"""The PDF report comes out for every operation, whatever its texts hold or leave out and however big its graphs are.
+
+The tests find the report sections in the plugin's folder and the texts in the objects themselves, so a new section or a
+new field is covered without a change here.
+"""
+import importlib.util
+import os
+import re
+import sys
+
+from base64 import b64encode
+from io import BytesIO
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from reportlab.graphics.shapes import Drawing, String
+from reportlab.lib.pagesizes import letter
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.pdfgen.canvas import Canvas
+
+import plugins.debrief.app.debrief_gui as debrief_gui
+
+from app.objects.c_ability import Ability
+from app.objects.c_agent import Agent
+from app.objects.secondclass.c_link import Link
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(debrief_gui.__file__), '..', '..', '..'))
+SECTION_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'app', 'debrief-sections')
+
+# Counted on the day this test was written; lower one only with a reason
+MIN_SECTIONS = 13
+MIN_TEXTS = 41
+MIN_GRAPH_SECTIONS = 5
+
+# Longer than a page in the widest column of any table
+LONG = 'long text ' * 500
+MARKUP = '</para><b>&<br/>'
+# Width and height of the picture that the web page sends: few and many agents, in one network and in many
+GRAPH_SIZES = [(76, 112), (274, 218), (274, 410), (274, 1400), (270, 4480), (790, 410), (2150, 225)]
+
+
+def _encode(text):
+    return b64encode(text.encode()).decode()
+
+
+def _texts(obj):
+    """Names of the attributes that hold a text, or nothing yet."""
+    return [k for k, v in vars(obj).items() if not k.startswith('_') and (v is None or isinstance(v, str))]
+
+
+@pytest.fixture
+def pages(monkeypatch):
+    """The pages of the reports built in a test: their size and the text drawn on them."""
+    drawn = []
+    show_page = Canvas.showPage
+
+    def record(self):
+        text = ''.join(re.findall(r'\((.*?)(?<!\\)\) Tj', '\n'.join(self._code)))
+        drawn.append(SimpleNamespace(size=self._pagesize, text=text))
+        show_page(self)
+
+    monkeypatch.setattr(Canvas, 'showPage', record)
+    return drawn
+
+
+@pytest.fixture
+def gui(monkeypatch, mock_services):
+    monkeypatch.chdir(ROOT)
+    with patch.object(debrief_gui.BaseWorld, 'get_config', return_value=None):
+        gui = debrief_gui.DebriefGui(mock_services)
+    gui._load_report_sections([SimpleNamespace(name='debrief')])
+    return gui
+
+
+@pytest.fixture
+def operation(make_operation, make_fact):
+    """Makes an operation of two steps: one filled in completely, one with a tactic and what the classes give it."""
+    def make():
+        agent, ability = Agent(paw='pawone'), Ability(ability_id='one')
+        for obj in (agent, ability):
+            for name in _texts(obj):
+                if name != 'paw':
+                    setattr(obj, name, f'{name} of {type(obj).__name__}')
+        ability.technique_id = 'T1082'
+        link = Link(command=_encode('whoami'), paw=agent.paw, ability=ability, id='link-one')
+        link.finish, link.output = '2026-01-01T08:00:00Z', _encode('root')
+        bare_link = Link(command=_encode('id'), paw='pawtwo', ability=Ability(ability_id='two', tactic='collection'))
+        facts = [make_fact(links=[link.id], collected_by=[agent.paw])]
+        op = make_operation(agents=[agent, Agent(paw='pawtwo')], chain=[link, bare_link], facts=facts)
+        op.facts = facts
+        return op
+    return make
+
+
+# Every kind of object the report reads, and where it stands in an operation
+OBJECTS = {
+    'operation': lambda o: o,
+    'planner': lambda o: o.planner,
+    'objective': lambda o: o.objective,
+    'agent': lambda o: o.agents[0],
+    'step': lambda o: o.chain[0],
+    'ability': lambda o: o.chain[0].ability,
+    'fact': lambda o: o.facts[0],
+}
+# The same kinds as their class makes them when nothing is given; the others are plain stand-ins without a class
+BARE_OBJECTS = {'agent': lambda o: o.agents[1], 'step': lambda o: o.chain[1], 'ability': lambda o: o.chain[1].ability}
+
+
+def _set(operation, kind, name, value):
+    obj = OBJECTS[kind](operation)
+    if name == 'paw':
+        operation.agents[0].paw = operation.chain[0].paw = value
+    elif name in ('command', 'output') and value:
+        setattr(obj, name, _encode(value))
+    else:
+        setattr(obj, name, value)
+
+
+async def _build(gui, operation, sections=None):
+    sections = sections or [s['key'] for s in gui.report_section_names]
+    return await gui._build_pdf([operation], gui._get_runtime_agents([operation]), 'report', sections, None)
+
+
+def _assert_pages_marked(pages):
+    """Every page has its number, and every upright page after the first the title line."""
+    assert pages
+    for number, page in enumerate(pages, start=1):
+        assert f'Page {number}' in page.text, f'page {number} has no page number'
+        if number > 1 and page.size[0] < page.size[1]:
+            assert 'OPERATIONS DEBRIEF' in page.text, f'page {number} has no title line'
+
+
+def test_every_section_file_is_in_the_report(gui):
+    files = [f for f in os.listdir(SECTION_DIR) if f.endswith('.py')]
+
+    assert len(files) >= MIN_SECTIONS
+    assert len(gui.report_section_modules) == len(files)
+
+
+async def test_every_text_may_be_long_or_left_out(gui, operation, pages):
+    failures, sample = {}, operation()
+    texts = [(kind, name) for kind, find in OBJECTS.items() for name in _texts(find(sample))]
+
+    for kind, name in texts:
+        values = {'long': LONG, 'markup': MARKUP}
+        if kind in BARE_OBJECTS:
+            values['left out'] = getattr(BARE_OBJECTS[kind](sample), name, None)
+        for label, value in values.items():
+            changed = operation()
+            _set(changed, kind, name, value)
+            pages.clear()
+            try:
+                await _build(gui, changed)
+                _assert_pages_marked(pages)
+            except Exception as e:
+                failures[f'{kind} {name}, {label}'] = repr(e)[:200]
+
+    assert len(texts) >= MIN_TEXTS
+    assert failures == {}
+
+
+@pytest.mark.xfail(strict=True, raises=TypeError, reason='a step without a tactic cannot be sorted among the others')
+async def test_a_step_may_have_no_tactic(gui, operation):
+    op = operation()
+    op.chain[1].ability.tactic = None
+
+    await _build(gui, op)
+
+
+def test_stand_ins_leave_out_what_core_leaves_out():
+    """Where core itself is missing, the classes in tests/stubs must start with the same empty values as core's."""
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects')
+    spec = importlib.util.spec_from_file_location('ability_stand_in', os.path.join(folder, 'c_ability.py'))
+    stand_in = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stand_in)
+    made, real = vars(stand_in.Ability(ability_id='one')), vars(Ability(ability_id='one'))
+
+    assert {k: v for k, v in made.items() if k != 'executors'} == {k: real[k] for k in made if k != 'executors'}
+
+
+async def test_a_long_command_is_printed_in_full(gui, operation, pages):
+    op = operation()
+    _set(op, 'step', 'command', '~' * 5000)
+
+    await _build(gui, op, ['steps-table'])
+
+    assert ''.join(page.text for page in pages).count('~') == 5000
+
+
+async def test_a_row_that_fits_on_a_page_is_not_cut(gui, operation, pages):
+    op = operation()
+    _set(op, 'step', 'command', '~' * 500)
+    op.chain = op.chain * 20
+
+    await _build(gui, op, ['steps-table'])
+
+    assert len(pages) > 2
+    assert [page.text.count('~') % 500 for page in pages] == [0] * len(pages)
+    assert max(page.text.count('TimeStatusAgent') for page in pages) == 1
+
+
+async def test_every_page_is_marked_when_there_are_many_steps(gui, operation, pages):
+    op = operation()
+    op.chain = op.chain * 60
+
+    await _build(gui, op)
+
+    assert len(pages) > 5
+    _assert_pages_marked(pages)
+
+
+@pytest.fixture
+def drawn_graphs(monkeypatch):
+    """Without svglib, draw a picture of the same size in its place."""
+    try:
+        import svglib.svglib  # noqa: F401
+    except ImportError:
+        def svg2rlg(path):
+            with open(path) as f:
+                width, height = re.search(r'viewBox="0 0 (\d+) (\d+)"', f.read()).groups()
+            return Drawing(int(width), int(height), String(5, 5, 'PICTURE'))
+
+        stand_in = ModuleType('svglib.svglib')
+        stand_in.svg2rlg = svg2rlg
+        monkeypatch.setitem(sys.modules, 'svglib', ModuleType('svglib'))
+        monkeypatch.setitem(sys.modules, 'svglib.svglib', stand_in)
+
+
+@pytest.mark.parametrize('width,height', GRAPH_SIZES)
+async def test_every_graph_is_drawn_at_any_size(width, height, gui, operation, pages, drawn_graphs, tmp_path):
+    sections = [key for key in gui.report_section_modules if key.endswith('-graph')]
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">'
+           f'<rect width="{width}" height="{height}" fill="#eee"/><text x="5" y="15">PICTURE</text></svg>')
+
+    assert len(sections) >= MIN_GRAPH_SECTIONS
+    for section in sections:
+        path = tmp_path / f'{section}.svg'
+        path.write_text(svg)
+        pages.clear()
+        flowables = await gui.report_section_modules[section].generate_section_elements(
+            getSampleStyleSheet(), graph_files={section[:-len('-graph')]: str(path)})
+        debrief_gui.SimpleDocTemplate(BytesIO(), pagesize=letter, leftMargin=debrief_gui.LEFT_MARGIN,
+                                      rightMargin=debrief_gui.RIGHT_MARGIN, topMargin=debrief_gui.TOP_MARGIN,
+                                      bottomMargin=debrief_gui.BOTTOM_MARGIN).build(flowables)
+
+        assert ''.join(page.text for page in pages).count('PICTURE') == 1, section

@@ -1,8 +1,8 @@
 """Stub for Caldera Ability."""
 
 class Ability:
-    def __init__(self, ability_id='', tactic='', technique_id='', technique_name='',
-                 name='', description='', executors=None, **kwargs):
+    def __init__(self, ability_id='', tactic=None, technique_id=None, technique_name=None,
+                 name=None, description=None, executors=None, **kwargs):
         self.ability_id = ability_id
         self.tactic = tactic
         self.technique_id = technique_id

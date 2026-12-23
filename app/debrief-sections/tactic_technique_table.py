@@ -1,12 +1,12 @@
 import logging
 import re
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, TableStyle, Table
+from reportlab.platypus import Paragraph, TableStyle
 from reportlab.lib import colors
 from reportlab.lib.styles import ParagraphStyle
 from html import escape
 
-from plugins.debrief.app.utility.base_report_section import BaseReportSection
+from plugins.debrief.app.utility.base_report_section import BaseReportSection, ReportTable
 from plugins.debrief.app.debrief_svc import DebriefService
 
 
@@ -171,7 +171,7 @@ class DebriefReportSection(BaseReportSection):
         # --------------------------------------------------------------------------
         # TABLE LAYOUT
         # --------------------------------------------------------------------------
-        tbl = Table(
+        tbl = ReportTable(
             ttp_data,
             colWidths=[
                 1.15*inch,  # Tactics

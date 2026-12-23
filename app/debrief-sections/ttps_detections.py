@@ -52,7 +52,7 @@ class DebriefReportSection(BaseReportSection):
     def _section_band(self, title_text: str):
         red = colors.maroon
         band = Table([[Paragraph(title_text, self.styles['Heading2'])]],
-                     colWidths=[self.DATA_FULL_WIDTH], hAlign='CENTER')
+                     colWidths=[self.DATA_FULL_WIDTH], hAlign='CENTER', splitInRow=1)
         band.setStyle(TableStyle([
             ('BACKGROUND',    (0, 0), (-1, -1), red),
             ('TEXTCOLOR',     (0, 0), (-1, -1), colors.whitesmoke),
@@ -188,7 +188,7 @@ class DebriefReportSection(BaseReportSection):
             if getattr(link, 'cleanup', False):
                 continue
 
-            tid = escape(getattr(getattr(link, 'ability', None), 'technique_id', '').strip().upper())
+            tid = escape((getattr(getattr(link, 'ability', None), 'technique_id', None) or '').strip().upper())
             if not tid:
                 continue
 

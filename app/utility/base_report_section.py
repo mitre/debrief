@@ -10,9 +10,22 @@ from plugins.debrief.attack_mapper import get_attack18
 
 # Available content width for portrait pages (letter 8.5" - 2×0.75" margins)
 PORTRAIT_CONTENT_WIDTH = 7.0 * inch
+# Available content height for portrait pages (letter 11" - 2×1.0" margins, less the frame's padding)
+PORTRAIT_CONTENT_HEIGHT = 8.8 * inch
+# Tallest graph that still fits on a portrait page below its title and description
+MAX_GRAPH_HEIGHT = 7.0 * inch
 
 SVGLIB_MISSING = ('Graph not included: the "svglib" package is not installed. '
                   'Install it with: pip install -r plugins/debrief/requirements.txt')
+
+
+class ReportTable(Table):
+    """A table that breaks between its rows, and inside a row only when that row does not fit on a page of its own."""
+
+    def split(self, availWidth, availHeight):
+        self._calc(availWidth, availHeight)
+        self.splitInRow = int(sum(self._rowHeights[:self.repeatRows + 1]) > PORTRAIT_CONTENT_HEIGHT)
+        return super().split(availWidth, availHeight)
 
 
 class BaseReportSection:
@@ -76,8 +89,7 @@ class BaseReportSection:
 
         Story.adjust_icon_svgs(svg_path)
         graph = svg2rlg(svg_path)
-        aspect = graph.height / float(graph.width)
-        return Image(graph, width=width, height=(width * aspect))
+        return Image(graph, width=width, height=MAX_GRAPH_HEIGHT, kind='proportional')
 
     @staticmethod
     def generate_table(data, col_widths, escape_html=True):
@@ -92,7 +104,7 @@ class BaseReportSection:
                     processed_row.append(Story.get_table_object(val, escape_html=escape_html))
             processed_rows.append(processed_row)
         data[1:] = processed_rows
-        tbl = Table(data, colWidths=col_widths, repeatRows=1)
+        tbl = ReportTable(data, colWidths=col_widths, repeatRows=1)
         style_cmds = [
             ('BACKGROUND', (0, 0), (-1, 0), colors.maroon),
             ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),

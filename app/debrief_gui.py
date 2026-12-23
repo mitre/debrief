@@ -376,7 +376,7 @@ class DebriefGui(BaseWorld):
                     story_obj.append(f)
 
             # Build PDF
-            doc.build(story_obj.story_arr)
+            doc.build(story_obj.story_arr, onLaterPages=story_obj.header_footer_rest)
             pdf_value = pdf_buffer.getvalue()
             return pdf_value.decode('utf-8', errors='ignore')
         except Exception as e:

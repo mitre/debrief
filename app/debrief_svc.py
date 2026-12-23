@@ -192,7 +192,7 @@ class DebriefService(BaseService):
 
     @staticmethod
     def _generate_new_tactic_entry(operation, tactic_name, link, key_by_tid=False):
-        exact_tid = link.ability.technique_id.strip().upper()
+        exact_tid = (link.ability.technique_id or '').strip().upper()
         return dict(
             name=tactic_name,
             techniques={exact_tid: link.ability.technique_name} if key_by_tid else {link.ability.technique_name: exact_tid},
@@ -203,7 +203,7 @@ class DebriefService(BaseService):
     def _update_tactic_entry(tactic_entry_dict, op_name, link, key_by_tid=False):
         technique_info = tactic_entry_dict['techniques']
         step_info = tactic_entry_dict['steps']
-        exact_tid = link.ability.technique_id.strip().upper()
+        exact_tid = (link.ability.technique_id or '').strip().upper()
         if not key_by_tid and link.ability.technique_name not in technique_info.keys():
             technique_info[link.ability.technique_name] = exact_tid
         if key_by_tid and exact_tid not in technique_info.keys():

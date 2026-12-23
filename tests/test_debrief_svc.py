@@ -99,6 +99,16 @@ class TestTacticEntryHelpers:
         assert 'NetConfig' in entry['techniques']
         assert 'A2' in entry['steps']['Op']
 
+    @pytest.mark.parametrize('key_by_tid', [True, False])
+    def test_step_without_a_technique(self, key_by_tid, make_ability, make_link, make_operation):
+        bare = make_ability(technique_id=None, technique_name=None, name='A2')
+        op = make_operation(chain=[make_link(ability=bare), make_link(), make_link(ability=bare)])
+
+        ttps = DebriefService.generate_ttps([op], key_by_tid=key_by_tid)
+
+        assert ttps['discovery']['steps'] == {'TestOp': ['A2', 'Test ability']}
+        assert len(ttps['discovery']['techniques']) == 2
+
     def test_update_tactic_entry_new_op(self, sample_link):
         entry = {'name': 'discovery', 'techniques': {'SysInfo': 'T1082'}, 'steps': {'Op1': ['A1']}}
         DebriefService._update_tactic_entry(entry, 'Op2', sample_link)

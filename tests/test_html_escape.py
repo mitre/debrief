@@ -199,7 +199,7 @@ class TestFactsTableHtmlEscape:
         fact = SimpleNamespace(
             trait=XSS_PAYLOAD, value='safe', score=1,
             origin_type=OT.LEARNED, source='src', links=[], collected_by=[])
-        row = section._generate_fact_table_row(fact, False, {}, 'src', set())
+        row = section._generate_fact_table_row(fact, set(), {}, 'src', set())
         assert '<script>' not in row[0]
         assert XSS_ESCAPED in row[0]
 
@@ -211,7 +211,7 @@ class TestFactsTableHtmlEscape:
         fact = SimpleNamespace(
             trait='safe', value=XSS_PAYLOAD, score=1,
             origin_type=OT.LEARNED, source='src', links=[], collected_by=[])
-        row = section._generate_fact_table_row(fact, False, {}, 'src', set())
+        row = section._generate_fact_table_row(fact, set(), {}, 'src', set())
         assert '<script>' not in row[1]
 
     def test_score_escaped(self):
@@ -222,7 +222,7 @@ class TestFactsTableHtmlEscape:
         fact = SimpleNamespace(
             trait='t', value='v', score=1,
             origin_type=OT.LEARNED, source='src', links=[], collected_by=[])
-        row = section._generate_fact_table_row(fact, False, {}, 'src', set())
+        row = section._generate_fact_table_row(fact, set(), {}, 'src', set())
         # Score should be a string, escaped
         assert row[2] == html.escape('1')
 
@@ -251,7 +251,7 @@ class TestFactsTableHtmlEscape:
         fact = SimpleNamespace(
             trait='t', value=long_val, score=1,
             origin_type=OT.LEARNED, source='src', links=[], collected_by=[])
-        row = section._generate_fact_table_row(fact, False, {}, 'src', set())
+        row = section._generate_fact_table_row(fact, set(), {}, 'src', set())
         val_cell = row[1]
         # Should not contain a bare '&lt' split mid-entity
         # The escaped version should have complete entities
@@ -268,7 +268,7 @@ class TestFactsTableHtmlEscape:
             source=XSS_PAYLOAD,
             links=[], collected_by=[])
         result = section._generate_fact_source_cell(
-            fact, False, {}, 'other-src', 't', set())
+            fact, set(), {}, 'other-src', 't', set())
         assert '<script>' not in result
 
 

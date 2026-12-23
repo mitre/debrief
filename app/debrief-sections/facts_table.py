@@ -38,7 +38,7 @@ class DebriefReportSection(BaseReportSection):
                     ])
                 )
                 selected_sections = kwargs.get('selected_sections', [])
-                flowable_list.append(await self._generate_facts_table(o, selected_sections))
+                flowable_list.append(await self._generate_facts_table(o, selected_sections, kwargs.get('agents')))
         return flowable_list
 
     def _origin_name(self, f):
@@ -57,7 +57,7 @@ class DebriefReportSection(BaseReportSection):
                     commands.add(str(lnk.command))
         return '<br />'.join(sorted(escape(c) for c in commands if c)) if commands else f'No Command ({origin or "UNKNOWN"})'
 
-    def _generate_fact_source_cell(self, curr_fact, include_agent_links, link_by_id, op_source_id, trait, white_traits):
+    def _generate_fact_source_cell(self, curr_fact, linked_paws, link_by_id, op_source_id, trait, white_traits):
         source_cell = None
         fact_source_id = str(getattr(curr_fact, 'source', '') or '')
         origin = (self._origin_name(curr_fact) or '').upper()
@@ -85,14 +85,10 @@ class DebriefReportSection(BaseReportSection):
                             paws.add(lnk_paw)
             if paws:
                 paws = sorted(paws)
-                if include_agent_links:
-                    # Define the destination anchor inline (safe even if Agents renders later)
-                    source_cell = ', '.join(
-                        f'<link href="#agent-{escape(p)}" color="blue">{escape(p)}</link>'
-                        for p in paws
-                    )
-                else:
-                    source_cell = ', '.join(escape(p) for p in paws)
+                source_cell = ', '.join(
+                    f'<link href="#agent-{escape(p)}" color="blue">{escape(p)}</link>' if p in linked_paws else escape(p)
+                    for p in paws
+                )
         if not source_cell:
             self.log.debug(f'[FACTS] no paws/whitecard/imported match; fallback to source id {fact_source_id}')
             src = escape(fact_source_id)
@@ -100,13 +96,13 @@ class DebriefReportSection(BaseReportSection):
 
         return source_cell
 
-    def _generate_fact_table_row(self, curr_fact, include_agent_links, link_by_id, op_source_id, white_traits):
+    def _generate_fact_table_row(self, curr_fact, linked_paws, link_by_id, op_source_id, white_traits):
         # --- fields ---
         trait = escape((getattr(curr_fact, 'trait', '') or '').replace('\n', '').replace('\r', ''))
         raw_value = getattr(curr_fact, 'value', '')
         score = getattr(curr_fact, 'score', 0)
 
-        source_cell = self._generate_fact_source_cell(curr_fact, include_agent_links, link_by_id, op_source_id, trait, white_traits)
+        source_cell = self._generate_fact_source_cell(curr_fact, linked_paws, link_by_id, op_source_id, trait, white_traits)
         command_value = self._generate_fact_table_cmd(curr_fact, link_by_id)
 
         # --- value truncation for layout ---
@@ -121,9 +117,10 @@ class DebriefReportSection(BaseReportSection):
 
         return [trait, val_cell, escape(str(score)), source_cell, command_value]
 
-    async def _generate_facts_table(self, operation, selected_sections, whitecard_metrics=None):
-        include_agent_links = ('agents' in (selected_sections or []))
-        self.log.debug(f'[FACTS] include_agent_links={include_agent_links} selected_sections={list(selected_sections or [])}')
+    async def _generate_facts_table(self, operation, selected_sections, agents=None, whitecard_metrics=None):
+        # Only an agent that stands in the agents table can be linked to: a link without a target stops the report
+        linked_paws = {a.paw for a in agents or []} if 'agents' in (selected_sections or []) else set()
+        self.log.debug(f'[FACTS] linked_paws={linked_paws} selected_sections={list(selected_sections or [])}')
 
         # Header
         fact_data = [['Trait', 'Value', 'Score', 'Source', 'Command Run']]
@@ -140,7 +137,7 @@ class DebriefReportSection(BaseReportSection):
         facts = await operation.all_facts()
 
         for f in facts:
-            fact_table_row = self._generate_fact_table_row(f, include_agent_links, link_by_id, op_source_id, white_traits)
+            fact_table_row = self._generate_fact_table_row(f, linked_paws, link_by_id, op_source_id, white_traits)
             fact_data.append(fact_table_row)
 
         # Score/Source at minimum width; Trait/Value/Command expand to fill

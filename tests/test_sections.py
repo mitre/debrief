@@ -191,6 +191,18 @@ class TestFactsTableHelpers:
         result = section._generate_fact_table_cmd(fact, {'lnk1': lnk})
         assert 'whoami' in result
 
+    @pytest.mark.asyncio
+    async def test_only_agents_in_the_agents_table_are_linked(self, styles, make_operation, make_fact, make_agent):
+        section = _mock_section(facts_table_mod)
+        op = make_operation(facts=[make_fact(collected_by=['here', 'gone'])])
+
+        with patch.object(section, 'generate_table', return_value=MagicMock()) as table:
+            await section.generate_section_elements(styles, operations=[op], agents=[make_agent(paw='here')],
+                                                    selected_sections=['agents', 'facts-table'])
+
+        source_cell = table.call_args[0][0][1][3]
+        assert source_cell == 'gone, <link href="#agent-here" color="blue">here</link>'
+
     def test_value_truncation(self):
         section = _mock_section(facts_table_mod)
         from enum import Enum
@@ -201,7 +213,7 @@ class TestFactsTableHelpers:
             trait='t', value=long_val, score=1, origin_type=OT.LEARNED,
             source='src', links=[], collected_by=[])
         row = section._generate_fact_table_row(
-            fact, False, {}, 'src', set())
+            fact, set(), {}, 'src', set())
         assert len(row[1]) < len(long_val), "Long values should be truncated"
 
 

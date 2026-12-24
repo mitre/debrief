@@ -36,6 +36,8 @@ MIN_SECTIONS = 13
 MIN_TEXTS = 44
 MIN_GRAPH_SECTIONS = 5
 MIN_COLUMNS = 44
+MIN_GRAPHS = 5
+MIN_GRAPH_TEXTS = 30
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
 # Longer than a page in the widest column of any table
@@ -80,7 +82,7 @@ def gui(monkeypatch, mock_services):
 
 @pytest.fixture
 def operation(make_operation, make_fact):
-    """Makes an operation of two steps: one filled in completely, one with a tactic and what the classes give it."""
+    """Makes an operation of two steps: one filled in completely, one with what the classes give it."""
     def make():
         agent, ability = Agent(paw='pawone'), Ability(ability_id='one')
         for obj in (agent, ability):
@@ -90,7 +92,7 @@ def operation(make_operation, make_fact):
         ability.technique_id = 'T1082'
         link = Link(command=_encode('whoami'), paw=agent.paw, ability=ability, id='link-one')
         link.finish, link.output = '2026-01-01T08:00:00Z', True
-        bare_link = Link(command=_encode('id'), paw='pawtwo', ability=Ability(ability_id='two', tactic='collection'))
+        bare_link = Link(command=_encode('id'), paw='pawtwo', ability=Ability(ability_id='two'))
         facts = [make_fact(links=[link.id], collected_by=[agent.paw])]
         op = make_operation(agents=[agent, Agent(paw='pawtwo')], chain=[link, bare_link], facts=facts)
         op.facts = facts
@@ -199,14 +201,6 @@ async def test_every_text_may_be_long_or_left_out(gui, operation, pages):
     assert failures == {}
 
 
-@pytest.mark.xfail(strict=True, raises=TypeError, reason='a step without a tactic cannot be sorted among the others')
-async def test_a_step_may_have_no_tactic(gui, operation):
-    op = operation()
-    op.chain[1].ability.tactic = None
-
-    await _build(gui, op)
-
-
 @pytest.mark.parametrize('path,real', [('c_ability', Ability), ('secondclass/c_link', Link)])
 def test_stand_ins_leave_out_what_core_leaves_out(path, real):
     """Where core itself is missing, the classes in tests/stubs must leave a text out (None) where core's do."""
@@ -218,6 +212,33 @@ def test_stand_ins_leave_out_what_core_leaves_out(path, real):
     made, core = vars(getattr(module, real.__name__)(**given)), vars(real(**given))
 
     assert {k for k, v in made.items() if v is None} == {k for k in made if core.get(k, made[k]) is None}
+
+
+async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):
+    """Each graph for the page is built, with a text as the picture of each node, whatever a step or an agent leaves out."""
+    service, failures = gui.debrief_svc, {}
+    builders = [name for name in dir(service) if name.startswith('build_') and name.endswith('_d3')]
+    texts = [(kind, name) for kind in BARE_OBJECTS for name in _texts(OBJECTS[kind](operation())) if name != 'paw']
+
+    for kind, name in texts:
+        changed = operation()
+        changed.agents[1].origin_link_id = changed.chain[0].id  # the first step started the second agent
+        _set(changed, kind, name, getattr(BARE_OBJECTS[kind](changed), name))
+        service.data_svc.locate.return_value = [changed]
+        operations = {link.id: changed for link in changed.chain}
+        service.app_svc.find_op_with_link.side_effect = operations.get
+        for builder in builders:
+            try:
+                nodes = (await getattr(service, builder)([changed.id]))['nodes']
+                bad = [node for node in nodes if not isinstance(node['img'], str)]
+            except Exception as e:
+                bad = repr(e)
+            if bad:
+                failures[f'{builder}: {kind} {name}'] = str(bad)[:200]
+
+    assert len(builders) >= MIN_GRAPHS
+    assert len(texts) >= MIN_GRAPH_TEXTS
+    assert failures == {}
 
 
 async def test_a_long_command_is_printed_in_full(gui, operation, pages):

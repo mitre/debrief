@@ -45,9 +45,9 @@ class DebriefService(BaseService):
             previous_link_graph_id = None
             for link in operation.chain:
                 link_graph_id = id_store['link' + link.unique] = max(id_store.values()) + 1
-                display_name = link.ability.name + (' (cleanup)' if link.cleanup else '')
+                display_name = (link.ability.name or '') + (' (cleanup)' if link.cleanup else '')
                 graph_output['nodes'].append(dict(type='link', name='link:'+link.unique, id=link_graph_id,
-                                                  status=link.status, operation=operation.id, img=link.ability.tactic,
+                                                  status=link.status, operation=operation.id, img=link.ability.tactic or '',
                                                   attrs=dict(status=link.status, name=display_name),
                                                   timestamp=self._format_timestamp(link.created)))
 
@@ -86,7 +86,7 @@ class DebriefService(BaseService):
                     link_graph_id = id_store['link' + link.unique] = max(id_store.values()) + 1
                     graph_output['nodes'].append(dict(type='link', name=link.ability.technique_name, id=link_graph_id,
                                                       status=link.status, operation=operation.id,
-                                                      img=link.ability.tactic,
+                                                      img=link.ability.tactic or '',
                                                       attrs=dict(status=link.status, name=link.ability.name),
                                                       timestamp=self._format_timestamp(link.created)))
                     graph_output['links'].append(dict(source=id_store['agent' + link.paw], target=link_graph_id,
@@ -149,6 +149,7 @@ class DebriefService(BaseService):
             if len(operation.chain) > 0:
                 for p, lnks in self._get_by_prop_order(operation.chain, prop):
                     i = max(id_store.values()) + 1
+                    p = p or ''  # as for the other graphs: an ability can leave it out, the page needs a text
                     prop_graph_id = id_store[prop + p + str(i)] = i
                     p_attrs = {prop: p}
                     p_attrs.update({lnk.unique: lnk.ability.name for lnk in lnks})
@@ -183,7 +184,7 @@ class DebriefService(BaseService):
         for op in operations:
             for link in op.chain:
                 if not link.cleanup:
-                    tactic_name = link.ability.tactic
+                    tactic_name = link.ability.tactic or ''
                     if tactic_name not in ttps.keys():
                         ttps[tactic_name] = DebriefService._generate_new_tactic_entry(op, tactic_name, link, key_by_tid=key_by_tid)
                     else:

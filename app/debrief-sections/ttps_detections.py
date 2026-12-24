@@ -245,7 +245,7 @@ class DebriefReportSection(BaseReportSection):
             for a_row in analytics:
                 an_id = a_row.get('an_id')
                 if not an_id:
-                    self.log.warn(f'No analytic ID found for analytic object: {a_row.get("id")}')
+                    self.log.warning(f'No analytic ID found for analytic object: {a_row.get("id")}')
                     continue
 
                 self.log.debug(f'  [DET] row det_id={a_row.get("det_id")} an_id={an_id} tech={tid}')
@@ -254,10 +254,10 @@ class DebriefReportSection(BaseReportSection):
                 # DET matching logic
                 if row_det_id:
                     if row_det_id != det_id:
-                        self.log.warn(f'Mismatching analytic detection ID {row_det_id} and referenced detection ID {det_id}')
+                        self.log.warning(f'Mismatching analytic detection ID {row_det_id} and referenced detection ID {det_id}')
                         continue
                 else:
-                    self.log.warn(f'Did not find detection ID for analytic {an_id}')
+                    self.log.warning(f'Did not find detection ID for analytic {an_id}')
                     continue
 
                 stmt = Paragraph(
@@ -326,7 +326,7 @@ class DebriefReportSection(BaseReportSection):
 
             refs = self._get_technique_detection_refs(tid)
             if not refs:
-                self.log.warn(f'[DET] No detection strategies found for TID {tid} or parent)')
+                self.log.warning(f'[DET] No detection strategies found for TID {tid} or parent)')
                 continue
 
             self.log.debug(f'[DET] Built {len(refs)} unique detection strategy references for TID {tid}')

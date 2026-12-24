@@ -7,9 +7,11 @@ Tests cover:
 - Security pattern scanning across Python source files
 """
 import ast
+import logging
 import os
 import glob
 import re
+import warnings
 
 import pytest
 
@@ -54,6 +56,25 @@ class TestHookSyntax:
                 except SyntaxError as exc:
                     rel = os.path.relpath(fpath, PLUGIN_DIR)
                     pytest.fail(f"Syntax error in {rel}: {exc}")
+
+    def test_log_methods_are_current(self):
+        """Python does not call any method outdated that the plugin uses to write to its log."""
+        calls = {}
+        for path in (os.path.join(folder, name) for folder, _, names in os.walk(PLUGIN_DIR) for name in names if name.endswith(".py")):
+            with open(path, encoding="utf-8") as fh:
+                for node in ast.walk(ast.parse(fh.read())):
+                    if isinstance(node, ast.Call) and re.search(r"\blog\.\w+$", ast.unparse(node.func)):
+                        calls.setdefault(node.func.attr, []).append(f"{os.path.relpath(path, PLUGIN_DIR)}:{node.lineno}")
+        outdated = {}
+        for method, places in calls.items():
+            with warnings.catch_warnings(record=True) as told:
+                warnings.simplefilter("always")
+                getattr(logging.getLogger("not used"), method)("text")
+            if told:
+                outdated[method] = places
+
+        assert sum(map(len, calls.values())) >= 43
+        assert outdated == {}
 
 
 class TestRequirements:

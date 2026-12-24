@@ -73,7 +73,7 @@ class DebriefReportSection(BaseReportSection):
                 valid_strategy_dets.append(det_id)
 
         if not valid_strategy_dets:
-            self.log.warn(f'[TTP-08] No valid DET IDs for {tid} or parent — using placeholder')
+            self.log.warning(f'[TTP-08] No valid DET IDs for {tid} or parent — using placeholder')
             return ['—']
 
         self.log.debug(f'[TTP-07] Strategy DET IDs: {valid_strategy_dets}')

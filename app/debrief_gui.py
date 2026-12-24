@@ -353,7 +353,7 @@ class DebriefGui(BaseWorld):
 
                 section_module = self.report_section_modules.get(section)
                 if not section_module:
-                    self.log.warn(f'Requested debrief section module {section} not found.')
+                    self.log.warning(f'Requested debrief section module {section} not found.')
                     continue
 
                 self.log.debug(f'Generating flowables for section: {section}')

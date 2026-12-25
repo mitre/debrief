@@ -3,7 +3,10 @@
 The tests find the report sections in the plugin's folder and the texts in the objects themselves, so a new section or a
 new field is covered without a change here.
 """
+import glob
+import importlib
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -31,6 +34,9 @@ from app.objects.secondclass.c_link import Link
 ROOT = os.path.abspath(os.path.join(os.path.dirname(debrief_gui.__file__), '..', '..', '..'))
 SECTION_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'app', 'debrief-sections')
 
+STAND_IN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects')
+MADE_ANEW, MISSING = '<made anew>', '<missing>'
+
 # Counted on the day this test was written; lower one only with a reason
 MIN_SECTIONS = 13
 MIN_TEXTS = 44
@@ -38,6 +44,7 @@ MIN_GRAPH_SECTIONS = 5
 MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
+MIN_STAND_INS = 6
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
 # Longer than a page in the widest column of any table
@@ -201,17 +208,39 @@ async def test_every_text_may_be_long_or_left_out(gui, operation, pages):
     assert failures == {}
 
 
-@pytest.mark.parametrize('path,real', [('c_ability', Ability), ('secondclass/c_link', Link)])
-def test_stand_ins_leave_out_what_core_leaves_out(path, real):
-    """Where core itself is missing, the classes in tests/stubs must leave a text out (None) where core's do."""
-    file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects', f'{path}.py')
-    spec = importlib.util.spec_from_file_location('stand_in', file)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    given = dict(ability_id='one') if real is Ability else dict(command=_encode('id'), paw='pawone', ability=None)
-    made, core = vars(getattr(module, real.__name__)(**given)), vars(real(**given))
+def _stand_ins():
+    """Each class of tests/stubs/app/objects, with the class of core that it stands in for."""
+    for file in glob.glob(os.path.join(STAND_IN_DIR, '**', 'c_*.py'), recursive=True):
+        path = os.path.relpath(file, STAND_IN_DIR)[:-len('.py')].replace(os.sep, '.')
+        spec = importlib.util.spec_from_file_location(path, file)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        core = importlib.import_module(f'app.objects.{path}')
+        yield from ((cls, getattr(core, name)) for name, cls in vars(module).items() if getattr(cls, '__module__', None) == path)
 
-    assert {k for k, v in made.items() if v is None} == {k for k in made if core.get(k, made[k]) is None}
+
+def _new_texts(cls, given):
+    """The texts of a new object, with a mark in place of those that each object gets of its own, such as an id."""
+    one, other = cls(**given), cls(**given)
+    return {name: getattr(one, name) if getattr(one, name) == getattr(other, name) else MADE_ANEW for name in _texts(one)}
+
+
+def test_stand_ins_hold_the_same_texts_as_core(needs_caldera):
+    """Where core is missing, a class in tests/stubs must hold the texts that core's class holds, with the same values.
+
+    What core works out from other fields has to be worked out there too: a test that fills in every text must not set it."""
+    pairs, different = list(_stand_ins()), {}
+    for stand_in, core in pairs:
+        given = {name: name for name, parameter in inspect.signature(core).parameters.items()
+                 if parameter.default is parameter.empty and parameter.kind is parameter.POSITIONAL_OR_KEYWORD}
+        held, wanted = _new_texts(stand_in, given), _new_texts(core, given)
+        for name in {*held, *wanted}:
+            values = held.get(name, MISSING), wanted.get(name, MISSING)
+            if values[0] != values[1]:
+                different[f'{core.__name__}.{name}'] = values
+
+    assert len(pairs) >= MIN_STAND_INS
+    assert different == {}, 'first the value in tests/stubs, then the value in core'
 
 
 async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):

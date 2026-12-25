@@ -1,12 +1,17 @@
 """Stub for Caldera Link."""
 import base64
+
 from datetime import datetime
 
+from app.utility.base_object import BaseObject
 
-class Link:
+
+class Link(BaseObject):
     def __init__(self, command='', plaintext_command='', paw='', ability=None,
                  executor=None, **kwargs):
+        super().__init__()
         self.command = command
+        self.command_hash = None
         self.plaintext_command = plaintext_command
         self.paw = paw
         self.ability = ability
@@ -17,12 +22,15 @@ class Link:
         self.decide = kwargs.get('decide', datetime.now())
         self.collect = kwargs.get('collect', None)
         self.finish = kwargs.get('finish')
-        self.unique = kwargs.get('unique', str(id(self)))
-        self.id = self.unique
+        self.agent_reported_time = kwargs.get('agent_reported_time')
+        self.id = kwargs.get('id', '')
         self.cleanup = kwargs.get('cleanup', 0)
         self.facts = kwargs.get('facts', [])
         self.output = False
-        self.created = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+
+    @property
+    def unique(self):
+        return self.id
 
     @staticmethod
     def decode_bytes(encoded_cmd, strip_newlines=True):

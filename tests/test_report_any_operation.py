@@ -29,7 +29,10 @@ import plugins.debrief.app.debrief_gui as debrief_gui
 
 from app.objects.c_ability import Ability
 from app.objects.c_agent import Agent
+from app.objects.c_operation import Operation
+from app.objects.secondclass.c_executor import Executor
 from app.objects.secondclass.c_link import Link
+from app.utility.base_world import BaseWorld
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(debrief_gui.__file__), '..', '..', '..'))
 SECTION_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'app', 'debrief-sections')
@@ -45,6 +48,8 @@ MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
 MIN_STAND_INS = 6
+MIN_VIEWS = 15
+MIN_VIEWS_WITH_AGENTS = 6
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
 # Longer than a page in the widest column of any table
@@ -268,6 +273,85 @@ async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):
     assert len(builders) >= MIN_GRAPHS
     assert len(texts) >= MIN_GRAPH_TEXTS
     assert failures == {}
+
+
+@pytest.fixture
+def views(gui, pages):
+    """Builds everything that shows an operation, each graph, each section of the report and the whole report, and returns
+    the texts by name."""
+    async def build(operation):
+        service, shown = gui.debrief_svc, {}
+        service.data_svc.locate.return_value = [operation]
+        service.app_svc.find_op_with_link.return_value = operation
+        for name in [name for name in dir(service) if name.startswith('build_')]:
+            shown[name] = json.dumps(await getattr(service, name)([operation.id]), default=str)
+        for section in [*(s['key'] for s in gui.report_section_names), None]:
+            pages.clear()
+            await _build(gui, operation, section and [section])
+            shown[section or 'whole report'] = re.sub(r'\d{4}-\d\d-\d\dT[\d:]+Z', '', ''.join(page.text for page in pages))
+        return shown
+    return build
+
+
+@pytest.fixture
+def two_agents(operation):
+    """An operation of two agents that both ran a step. The first one started the second."""
+    op = operation()
+    op.access = BaseWorld.Access.RED
+    op.agents = [Agent(paw=f'{name}paw', host=f'{name}host', platform=platform, username=f'{name}user', privilege='Elevated')
+                 for name, platform in (('first', 'windows'), ('second', 'linux'))]
+    op.agents[1].origin_link_id = op.chain[0].id
+    op.chain[1].ability.technique_id = op.chain[0].ability.technique_id
+    for agent, link in zip(op.agents, op.chain):
+        link.paw, link.host, link.executor = agent.paw, agent.host, Executor(name='sh', platform=agent.platform)
+    op.facts[0].collected_by = [op.agents[0].paw]
+    return op
+
+
+def _found(shown, texts):
+    """Which of the texts each view shows."""
+    return {name: [text for text in texts if text in found.lower()] for name, found in shown.items()}
+
+
+@pytest.mark.parametrize('gone', [[0], [1], [0, 1]], ids=['first', 'second', 'both'])
+async def test_every_view_shows_an_agent_that_is_not_in_the_list_any_more(views, two_agents, gone):
+    """Caldera takes a deleted agent out of the list of a running operation, but its steps stay. Each graph and each section
+    shows it as before if the operation remembers it, and otherwise with what the step tells: its paw, host and platform."""
+    lost = [two_agents.agents[number] for number in gone]
+    stay = [agent for agent in two_agents.agents if agent not in lost]
+    told = [text for agent in lost for text in (agent.paw, agent.host, agent.platform)]
+    two_agents.agents = stay + lost
+    listed = await views(two_agents)
+
+    two_agents.agents, two_agents.agents_used = stay, {agent.paw: agent for agent in lost}
+    for agent in lost:
+        agent.belongs_to_other_team = lambda access: False
+    remembered = await views(two_agents)
+    for agent in lost:
+        agent.belongs_to_other_team = lambda access: access == two_agents.access
+    other_team = await views(two_agents)
+    del two_agents.agents_used
+    unknown = await views(two_agents)
+
+    assert len(listed) >= MIN_VIEWS
+    assert sum(map(bool, _found(listed, told).values())) >= MIN_VIEWS_WITH_AGENTS
+    assert remembered == listed
+    assert _found(unknown, told) == _found(listed, told)
+    assert not any(agent.username in text for agent in lost for text in unknown.values())
+    assert other_team == unknown
+
+
+async def test_operation_of_caldera_remembers_an_agent(needs_caldera, two_agents, views):
+    """The operation class of Caldera keeps the agents of its steps under the name that the plugin reads."""
+    first, second = two_agents.agents
+    remembering = Operation(name='remembering', agents=[first, second], access=two_agents.access)
+    for link in two_agents.chain:
+        remembering.add_link(link)
+    two_agents.agents, two_agents.agents_used = [second], remembering.agents_used
+
+    assert first.username in (await views(two_agents))['agents']
+    first.access = BaseWorld.Access.BLUE
+    assert first.username not in (await views(two_agents))['agents']
 
 
 async def test_a_long_command_is_printed_in_full(gui, operation, pages):

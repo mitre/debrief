@@ -18,6 +18,7 @@ from app.service.auth_svc import for_all_public_methods, check_authorization
 from app.utility.base_world import BaseWorld
 from plugins.debrief.app.debrief_svc import DebriefService
 from plugins.debrief.app.objects.c_story import Story
+from plugins.debrief.app.utility.operation_agents import agents_of
 from plugins.debrief.attack_mapper import get_attack18
 
 
@@ -222,19 +223,10 @@ class DebriefGui(BaseWorld):
             self.loaded_report_sections = True
 
     def _get_runtime_agents(self, operations):
-        added_paws = set()
-        executed_paws = set()
-        runtime_agents = []
-        for op in operations or []:
-            for ln in getattr(op, 'chain', []) or []:
-                paw = getattr(ln, 'paw', None)
-                if paw:
-                    executed_paws.add(paw)
-            for agent in op.agents:
-                if agent.paw not in added_paws and agent.paw in executed_paws:
-                    runtime_agents.append(agent)
-                    added_paws.add(agent.paw)
-        return runtime_agents
+        """The agents that got a step, also those that are in the list of no operation any more."""
+        operations = operations or []
+        executed_paws = {link.paw for op in operations for link in op.chain or []}
+        return [agent for paw, agent in agents_of(operations).items() if paw in executed_paws]
 
     def _pretty_name(self, trait: str) -> str:
         # fallback pretty name when no explicit name is present

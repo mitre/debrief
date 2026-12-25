@@ -3,6 +3,7 @@ from reportlab.lib.units import inch
 from reportlab.platypus import Paragraph, Spacer, Table, TableStyle
 
 from plugins.debrief.app.utility.base_report_section import BaseReportSection
+from plugins.debrief.app.utility.operation_agents import agents_of
 from plugins.debrief.app.objects.c_story import Story
 
 
@@ -43,7 +44,6 @@ class DebriefReportSection(BaseReportSection):
     def _build_campaign_summary(self, operations, styles):
         """Build a key-value summary table with aggregate campaign metrics."""
         all_links = []
-        all_agents = set()
         tactics = set()
         techniques = set()
 
@@ -60,10 +60,6 @@ class DebriefReportSection(BaseReportSection):
                         tactics.add(tactic)
                     if tid:
                         techniques.add(tid)
-            for agent in (getattr(op, 'agents', []) or []):
-                paw = getattr(agent, 'paw', None)
-                if paw:
-                    all_agents.add(paw)
 
         # Status counts
         status_counts = {}
@@ -80,7 +76,7 @@ class DebriefReportSection(BaseReportSection):
             ['Operations', str(len(operations))],
             ['Total Steps', str(len(all_links))],
             ['Steps by Status', status_str or 'N/A'],
-            ['Unique Agents', str(len(all_agents))],
+            ['Unique Agents', str(len(agents_of(operations)))],
             ['Unique Tactics', str(len(tactics))],
             ['Unique Techniques', str(len(techniques))],
         ]

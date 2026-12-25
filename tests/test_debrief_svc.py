@@ -1,8 +1,13 @@
 """Exhaustive tests for app/debrief_svc.py — DebriefService."""
 import pytest
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from app.objects.c_ability import Ability
+from app.objects.c_agent import Agent
+from app.objects.secondclass.c_executor import Executor
+from app.objects.secondclass.c_link import Link
 from app.utility.config_util import CONTACT_SECRETS
 from plugins.debrief.app.debrief_svc import DebriefService
 
@@ -361,6 +366,27 @@ class TestBuildAttackpathD3:
         result = await svc.build_attackpath_d3(['op-1'])
         link_nodes = [n for n in result['nodes'] if n['type'] == 'link']
         assert len(link_nodes) >= 1
+
+    async def test_starter_is_not_in_the_operation_any_more(self, mock_services, make_operation):
+        """The path still leads from the agent that ran the step, with the name that the step tells, to the one it started."""
+        link = Link(id='start', paw='gone', host='first-host', executor=Executor(name='sh', platform='linux'),
+                    ability=Ability(ability_id='one', name='Start an agent', technique_name='Remote Services'))
+        link.decide = datetime(2021, 1, 1, 8, 0, 0)
+        op = make_operation(agents=[Agent(paw='started', host='second-host', origin_link_id=link.id)], chain=[link])
+        mock_services['data_svc'].locate.return_value = [op]
+        mock_services['app_svc'].find_op_with_link.return_value = op
+
+        svc = _svc(mock_services)
+        graph, topology = await svc.build_attackpath_d3([op.id]), await svc.build_topology([op.id])
+
+        names = {node['id']: node['name'] for node in graph['nodes']}
+        gone, started = 'gone (first-host$unknown)', 'started (second-host$unknown)'
+        assert sorted((names[line['source']], names[line['target']]) for line in graph['links']) == sorted([
+            ('C2 Server', gone), ('C2 Server', started), (gone, 'Remote Services'), ('Remote Services', started)])
+        node = next(node for node in graph['nodes'] if node['name'] == gone)
+        assert node['attrs'] == dict(paw='gone', host='first-host', platform='linux', group=None)
+        assert node['timestamp'] == link.decide.strftime('%Y-%m-%dT%H:%M:%S')
+        assert topology['hosts']['gone']['privilege'] == ''
 
 
 # ===========================================================================

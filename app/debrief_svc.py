@@ -2,6 +2,7 @@ import logging
 
 from app.utility.base_service import BaseService
 from app.utility.config_util import CONTACT_SECRETS
+from plugins.debrief.app.utility.operation_agents import agents_of
 
 
 class DebriefService(BaseService):
@@ -28,13 +29,14 @@ class DebriefService(BaseService):
             if matches:
                 operations.append(matches[0])
 
+        all_agents = agents_of(operations)
         for operation in operations:
             # Add operation node
             graph_output['nodes'].append(dict(name=operation.name, type='operation', id=operation.id, img='operation',
                                               timestamp=self._format_timestamp(operation.created)))
 
             # Add agents for this operation
-            agents = [x for x in operation.agents if x]
+            agents = [all_agents[paw] for paw in agents_of([operation])]
             self._add_agents_to_d3(agents, id_store, graph_output)
             for agent in agents:
                 graph_output['links'].append(dict(source=operation.id,
@@ -75,10 +77,10 @@ class DebriefService(BaseService):
         operations = [op for op_id in operation_ids for op in await self.data_svc.locate('operations',
                                                                                          match=dict(id=op_id))]
 
-        agents = [x for xs in map(lambda o: o.agents, operations) for x in xs]
-        self._add_agents_to_d3(agents, id_store, graph_output)
+        agents = agents_of(operations)
+        self._add_agents_to_d3(agents.values(), id_store, graph_output)
 
-        for agent in agents:
+        for agent in agents.values():
             if agent.origin_link_id:
                 operation = await self.app_svc.find_op_with_link(agent.origin_link_id)
                 if operation in operations:
@@ -89,9 +91,9 @@ class DebriefService(BaseService):
                                                       img=link.ability.tactic or '',
                                                       attrs=dict(status=link.status, name=link.ability.name),
                                                       timestamp=self._format_timestamp(link.created)))
-                    graph_output['links'].append(dict(source=id_store['agent' + link.paw], target=link_graph_id,
+                    graph_output['links'].append(dict(source=id_store['agent' + agents[link.paw].unique], target=link_graph_id,
                                                       type='next_link'))
-                    graph_output['links'].append(dict(source=link_graph_id, target=id_store['agent' + agent.paw],
+                    graph_output['links'].append(dict(source=link_graph_id, target=id_store['agent' + agent.unique],
                                                       type='next_link'))
         return graph_output
 
@@ -269,29 +271,26 @@ class DebriefService(BaseService):
 
         # --- Compromised hosts (agents) ---
         paw_to_host = {}
-        for op in operations:
-            for agent in (op.agents or []):
-                paw = agent.paw
-                if paw in hosts:
-                    continue
-                ips = list(getattr(agent, 'host_ip_addrs', []) or [])
-                hosts[paw] = dict(
-                    id=paw,
-                    hostname=agent.host,
-                    ips=ips,
-                    platform=agent.platform,
-                    compromised=True,
-                    agent_paw=paw,
-                    privilege=getattr(agent, 'privilege', ''),
-                    username=getattr(agent, 'username', ''),
-                    contact=getattr(agent, 'contact', 'HTTP'),
-                    is_pivot=bool(getattr(agent, 'proxy_receivers', None)),
-                    step_count=0,
-                    origin_agent=None,
-                )
-                paw_to_host[paw] = paw
-                for ip in ips:
-                    all_ips[ip] = paw
+        agents = agents_of(operations)
+        for paw, agent in agents.items():
+            ips = list(getattr(agent, 'host_ip_addrs', []) or [])
+            hosts[paw] = dict(
+                id=paw,
+                hostname=agent.host,
+                ips=ips,
+                platform=agent.platform,
+                compromised=True,
+                agent_paw=paw,
+                privilege=getattr(agent, 'privilege', ''),
+                username=getattr(agent, 'username', ''),
+                contact=getattr(agent, 'contact', 'HTTP'),
+                is_pivot=bool(getattr(agent, 'proxy_receivers', None)),
+                step_count=0,
+                origin_agent=None,
+            )
+            paw_to_host[paw] = paw
+            for ip in ips:
+                all_ips[ip] = paw
 
         # --- C2 node ---
         c2_config = {k: v for k, v in self.get_config().items() if k.startswith('app.')}
@@ -346,7 +345,7 @@ class DebriefService(BaseService):
         # First: explicit lateral movement via origin_link_id
         agents_with_origin = set()
         for op in operations:
-            for agent in (op.agents or []):
+            for agent in agents_of([op]).values():
                 if agent.origin_link_id:
                     origin_link = next((lnk for lnk in op.chain if lnk.id == agent.origin_link_id), None)
                     if origin_link:

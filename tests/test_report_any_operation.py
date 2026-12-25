@@ -49,11 +49,14 @@ MIN_GRAPH_SECTIONS = 5
 MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
+MIN_LINE_CASES = 18
+MIN_LINES = 960
 MIN_STAND_INS = 6
 MIN_VIEWS = 23
 MIN_VIEWS_WITH_AGENTS = 10
 MIN_LISTS_OF_STEPS = 2
 MIN_PAGES = 2
+NEVER_LEFT_OUT = {'source': 'Caldera takes no relationship without it'}
 ANSWERS_WITHOUT_AGENTS = {'splash': 'the page itself, it asks for the rest later'}
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
@@ -277,6 +280,80 @@ async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):
 
     assert len(builders) >= MIN_GRAPHS
     assert len(texts) >= MIN_GRAPH_TEXTS
+    assert failures == {}
+
+
+@pytest.fixture
+def linked_operation(operation, make_fact):
+    """Makes an operation in which everything that can name something else does: a step its agent, the second agent the step
+    that started it, and a relationship its two facts."""
+    def make(operation_id):
+        op = operation()
+        op.id = operation_id
+        op.chain[1].id = 'link-two'
+        op.agents[1].origin_link_id = op.chain[0].id
+        op.facts.append(make_fact(trait='host.user.password', unique='fact2', links=[op.chain[1].id]))
+        op.source.facts = op.facts[:1]
+        op.relationships = [SimpleNamespace(source=one, edge='has', target=other) for one, other in (op.facts, op.facts[::-1])]
+        op.all_relationships = AsyncMock(return_value=op.relationships)
+        return op
+    return make
+
+
+def _lists(operation):
+    return [name for name, value in vars(operation).items() if isinstance(value, list) and value]
+
+
+def _ways_to_lose_something(operation):
+    """By name: a change that takes one object out of a list of the operation, or leaves out what an object says of another."""
+    def take_out(name, number):
+        return lambda op: getattr(op, name).pop(number)
+
+    def leave_out(name, number, field, value):
+        return lambda op: setattr(getattr(op, name)[number], field, value)
+
+    objects = [(name, number, obj) for name in _lists(operation) for number, obj in enumerate(getattr(operation, name))]
+    ids = [agent.paw for agent in operation.agents] + [link.id for link in operation.chain]
+    ways = {}
+    for name, number, obj in objects:
+        ways[f'{name} {number} is gone'] = take_out(name, number)
+        for field, value in vars(obj).items():
+            names_object = any(value is other for _, _, other in objects)
+            if (names_object or isinstance(value, str) and value in ids) and field not in NEVER_LEFT_OUT:
+                ways[f'{name} {number} without {field}'] = leave_out(name, number, field, None if names_object else '')
+    return ways
+
+
+async def test_every_line_of_a_graph_joins_two_nodes_of_it(gui, linked_operation):
+    """The page draws nothing at all of a graph that has a line without a node at one end. So whatever an operation has lost,
+    each graph is built, and both ends of each line are among its nodes. Another operation, that lost nothing, is shown too."""
+    service, failures, lines = gui.debrief_svc, {}, 0
+    builders = [name for name in dir(service) if name.startswith('build_')]
+    ways = {'nothing is gone': lambda op: None, **_ways_to_lose_something(linked_operation('sample'))}
+    operations = {}
+    service.data_svc.locate = AsyncMock(side_effect=lambda _, match: [operations[match['id']]])
+
+    for way, lose in ways.items():
+        operations.update({name: linked_operation(name) for name in ('whole', 'changed')})
+        lose(operations['changed'])
+        for shown in (['changed'], ['whole', 'changed']):
+            steps = {link.id: operations[name] for name in shown for link in operations[name].chain}
+            service.app_svc.find_op_with_link.side_effect = steps.get
+            for builder in builders:
+                try:
+                    graph = await getattr(service, builder)(shown)
+                    nodes = set(graph['hosts']) if 'hosts' in graph else {node['id'] for node in graph['nodes']}
+                    ends = [(line['source'], line['target']) for line in graph.get('links', graph.get('edges'))]
+                    bad = [line for line in ends if not nodes.issuperset(line)]
+                    lines += len(ends)
+                except Exception as e:
+                    bad = repr(e)
+                if bad:
+                    failures[f'{builder}: {way}, {len(shown)} shown'] = str(bad)[:200]
+
+    assert len(builders) > MIN_GRAPHS
+    assert len(ways) >= MIN_LINE_CASES
+    assert lines >= MIN_LINES
     assert failures == {}
 
 

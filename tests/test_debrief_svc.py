@@ -326,6 +326,37 @@ class TestBuildFactD3:
         rel_links = [l for l in result['links'] if l['type'] == 'relationship']
         assert len(rel_links) >= 1
 
+    @pytest.mark.asyncio
+    async def test_relationship_of_a_fact_that_is_gone(self, mock_services, make_operation, make_fact, make_source):
+        """Caldera keeps the relationship when one of its facts is deleted or gets the score 0. The facts that are left are drawn,
+        and no line goes to the same fact of another operation."""
+        svc = _svc(mock_services)
+        facts = [make_fact(trait='host.user', unique='f1'), make_fact(trait='host.password', unique='f2')]
+        rel = SimpleNamespace(edge='has_password', source=facts[0], target=facts[1])
+        operations = {'whole': make_operation(op_id='whole', facts=facts, relationships=[rel], source=make_source())}
+        mock_services['data_svc'].locate.side_effect = lambda _, match: [operations[match['id']]]
+
+        for left in ([facts[0]], [facts[1]], []):
+            operations['op-1'] = make_operation(op_id='op-1', facts=left, relationships=[rel], source=make_source())
+            for shown in (['op-1'], ['whole', 'op-1']):
+                graph = await svc.build_fact_d3(shown)
+                ids = [n['id'] for n in graph['nodes'] if n['type'] == 'fact' and n['operation'] == 'op-1']
+                lines = [(lnk['source'], lnk['target']) for lnk in graph['links']]
+                assert len(ids) == len(left)
+                assert [line for line in lines if line[0] == 'op-1' or line[1] in ids] == [('op-1', id_) for id_ in ids]
+                assert len(lines) == len(left) + (2 if 'whole' in shown else 0)
+
+    @pytest.mark.asyncio
+    async def test_relationship_without_target(self, mock_services, make_operation, make_fact):
+        """An operation that an older Caldera saved may hold one."""
+        svc = _svc(mock_services)
+        fact = make_fact()
+        rel = SimpleNamespace(edge='has_password', source=fact, target=None)
+        mock_services['data_svc'].locate.return_value = [make_operation(facts=[fact], relationships=[rel])]
+        graph = await svc.build_fact_d3(['op-1'])
+        assert [n['type'] for n in graph['nodes']] == ['operation', 'fact']
+        assert len(graph['links']) == 1
+
 
 # ===========================================================================
 # the settings of the server node

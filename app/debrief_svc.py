@@ -85,7 +85,8 @@ class DebriefService(BaseService):
                 operation = await self.app_svc.find_op_with_link(agent.origin_link_id)
                 if operation in operations:
                     link = next((lnk for lnk in operation.chain if lnk.id == agent.origin_link_id), None)
-                    if not link:  # Caldera also finds steps that are only suggested; they started no agent
+                    # Caldera also finds steps that are only suggested; they started no agent. A step may name no agent.
+                    if not link or link.paw not in agents:
                         continue
                     link_graph_id = id_store['link' + link.unique] = max(id_store.values()) + 1
                     graph_output['nodes'].append(dict(type='link', name=link.ability.technique_name, id=link_graph_id,
@@ -121,12 +122,16 @@ class DebriefService(BaseService):
                     op_links.append(d3_link)
 
             all_relationships = await operation.all_relationships()
+            node_ids = {node['id'] for node in op_nodes}
             for relationship in all_relationships:
-                if relationship.edge and relationship.target.value:
+                # an operation that an older Caldera saved may hold a relationship without a target
+                if relationship.edge and relationship.target and relationship.target.value:
                     d3_link = dict(source=id_store.get('fact' + relationship.source.unique),
                                    target=id_store.get('fact' + relationship.target.unique),
                                    type='relationship')
-                    op_links.append(d3_link)
+                    # Caldera keeps the relationship of a fact that is deleted or has the score 0
+                    if d3_link['source'] in node_ids and d3_link['target'] in node_ids:
+                        op_links.append(d3_link)
 
             self._link_nontargeted_facts(op_nodes, op_links, op_id)
 
@@ -365,7 +370,7 @@ class DebriefService(BaseService):
         edge_pairs = set()
         for item in replay_sequence:
             paw = item['paw']
-            if paw not in seen_paws:
+            if paw in hosts and paw not in seen_paws:
                 if paw not in agents_with_origin:
                     edge_pair = ('c2', paw)
                     if edge_pair not in edge_pairs:

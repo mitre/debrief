@@ -536,7 +536,7 @@ function alpineDebrief() {
             if (!this.selectedOperationIds.length) return;
             apiV2('POST', '/plugin/debrief/report', { operations: this.selectedOperationIds }).then((data) => {
                 this.stats = data.operations;
-                this.agents = data.operations.map((o) => o.host_group).flat();
+                this.agents = data.agents;
 
                 this.steps = [];
                 this.stats.forEach((stat) => {

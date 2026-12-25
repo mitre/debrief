@@ -10,12 +10,14 @@ import inspect
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 from base64 import b64encode
 from io import BytesIO
 from types import ModuleType, SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -48,8 +50,11 @@ MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
 MIN_STAND_INS = 6
-MIN_VIEWS = 16
-MIN_VIEWS_WITH_AGENTS = 6
+MIN_VIEWS = 23
+MIN_VIEWS_WITH_AGENTS = 10
+MIN_LISTS_OF_STEPS = 2
+MIN_PAGES = 2
+ANSWERS_WITHOUT_AGENTS = {'splash': 'the page itself, it asks for the rest later'}
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
 # Longer than a page in the widest column of any table
@@ -276,20 +281,34 @@ async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):
 
 
 @pytest.fixture
-def views(gui, pages):
-    """Builds everything that shows an operation, each graph, each section of the report and the whole report, and returns
-    the texts by name."""
+def views(gui, pages, monkeypatch):
+    """Builds everything that shows an operation, each graph, each section of the report and each answer that the web page
+    gets, and returns the texts by name. The answer that holds the report is the text of its pages."""
+    answers = [name for name in vars(type(gui)) if not name.startswith('_') and callable(getattr(gui, name))]
+    assert set(ANSWERS_WITHOUT_AGENTS) <= set(answers)
+    monkeypatch.setattr(gui, '_save_svgs', lambda _: None)
+    monkeypatch.setattr(gui, '_clean_downloads', lambda: None)
+
     async def build(operation):
         service, shown = gui.debrief_svc, {}
+        sections = [s['key'] for s in gui.report_section_names]
+        request = SimpleNamespace(
+            rel_url=SimpleNamespace(query=dict(operations=operation.id, type='steps')), post=AsyncMock(return_value={'header-logo': None}),
+            json=AsyncMock(return_value={'operations': [operation.id], 'graphs': {}, 'report-sections': sections}))
         service.data_svc.locate.return_value = [operation]
         service.app_svc.find_op_with_link.return_value = operation
         for name in [name for name in dir(service) if name.startswith('build_')]:
             shown[name] = json.dumps(await getattr(service, name)([operation.id]), default=str)
-        for section in [*(s['key'] for s in gui.report_section_names), None]:
+        for section in sections:
             pages.clear()
-            await _build(gui, operation, section and [section])
-            shown[section or 'whole report'] = re.sub(r'\d{4}-\d\d-\d\dT[\d:]+Z', '', ''.join(page.text for page in pages))
-        return shown
+            await _build(gui, operation, [section])
+            shown[section] = ''.join(page.text for page in pages)
+        for name in set(answers) - set(ANSWERS_WITHOUT_AGENTS):
+            pages.clear()
+            answer = await getattr(gui, name)(request)
+            assert answer.status == 200, name
+            shown[f'answer of {name}'] = ''.join(page.text for page in pages) or answer.text
+        return {name: re.sub(r'\d{4}-\d\d-\d\d[T_][\d:-]+Z?', '', text) for name, text in shown.items()}
     return build
 
 
@@ -305,6 +324,7 @@ def two_agents(operation):
     for agent, link in zip(op.agents, op.chain):
         link.paw, link.host, link.executor = agent.paw, agent.host, Executor(name='sh', platform=agent.platform)
     op.facts[0].collected_by = [op.agents[0].paw]
+    op.report = AsyncMock(return_value={})  # Caldera writes it
     return op
 
 
@@ -352,6 +372,84 @@ async def test_operation_of_caldera_remembers_an_agent(needs_caldera, two_agents
     assert first.username in (await views(two_agents))['agents']
     first.access = BaseWorld.Access.BLUE
     assert first.username not in (await views(two_agents))['agents']
+
+
+async def test_every_view_is_built_wherever_the_step_is_that_started_an_agent(needs_caldera, two_agents, views):
+    """An agent tells itself which step started it. Caldera finds the operation of that step also when the step stands in another
+    list than the chain, for example as a suggestion. Each view then shows the agents as without such a step."""
+    def holds_step(name):
+        operation = Operation(name='holds a step')
+        setattr(operation, name, [two_agents.chain[0]])
+        return operation.has_link(two_agents.chain[0].id)
+
+    first, second = two_agents.agents
+    second.origin_link_id = ''
+    told = [text for agent in (first, second) for text in (agent.paw, agent.host)]
+    without = _found(await views(two_agents), told)
+    lists = [name for name, value in vars(Operation(name='empty')).items() if isinstance(value, list) and holds_step(name)]
+
+    assert len(lists) >= MIN_LISTS_OF_STEPS
+    for name in lists:
+        step = Link(id=f'step in {name}', paw=first.paw, host=first.host, ability=two_agents.chain[0].ability,
+                    executor=two_agents.chain[0].executor)
+        setattr(two_agents, name, [*getattr(two_agents, name, []), step])
+        second.origin_link_id = step.id
+        assert _found(await views(two_agents), told) == without, name
+
+
+# Stands in for the browser: loads an operation as the page does, with the given answer, and prints what the page keeps
+LOAD_OPERATION = """
+const [script, answer] = process.argv.slice(1).map((file) => require('fs').readFileSync(file, 'utf8'));
+global.toast = (text) => { throw new Error(text); };
+global.updateReportGraph = () => {};
+global.apiV2 = async () => JSON.parse(answer);
+const page = new Function(script)();
+Object.assign(page, { selectedOperationId: 'operation', selectedOperationIds: ['operation'],
+  $api: { post: async () => ({ data: JSON.parse(answer) }), get: () => new Promise(() => {}) } });
+page.loadOperation();
+setTimeout(() => console.log(JSON.stringify({ agents: page.agents, steps: page.steps,
+  icons: page.steps.map((step) => page.replayPlatformIcon?.(step)) })), 50);
+"""
+
+
+def _pages_that_load_an_operation():
+    """The script of each page that asks for the report, as the body of a function that returns the page."""
+    for path in (os.path.join(folder, name) for folder, _, names in os.walk(os.path.join(ROOT, 'plugins', 'debrief')) for name in names):
+        if os.path.splitext(path)[1] not in ('.vue', '.html'):
+            continue
+        with open(path, encoding='utf-8') as f:
+            scripts = [script for script in re.findall(r'<script>(.*?)</script>', f.read(), re.DOTALL) if '/plugin/debrief/report' in script]
+        for script in scripts:
+            script = re.sub(r'{{.*?}}', '[]', re.sub(r'^import .*$', '', script, flags=re.MULTILINE))
+            if 'export default' in script:
+                yield path, script.replace('export default', 'const page =') + '\nreturn { ...page.data(), ...page.methods };'
+            else:
+                function = re.search(r'^function (\w+)', script, re.MULTILINE)[1]
+                yield path, f'{script}\nreturn {function}();'
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+async def test_every_page_lists_the_agent_of_each_step(gui, two_agents, tmp_path):
+    """Also of an agent that is not in the list of the operation any more. The script of the page runs with the real answer."""
+    gone, stays = two_agents.agents
+    two_agents.agents = [stays]
+    two_agents.display = dict(two_agents.display, host_group=[stays.display], chain=[dict(paw=link.paw) for link in two_agents.chain])
+    gui.data_svc.locate.return_value = [two_agents]
+    answer = await gui.report(SimpleNamespace(json=AsyncMock(return_value=dict(operations=[two_agents.id]))))
+    (tmp_path / 'answer').write_text(answer.text)
+    pages_found = list(_pages_that_load_an_operation())
+
+    assert len(pages_found) >= MIN_PAGES
+    for path, script in pages_found:
+        (tmp_path / 'script').write_text(script)
+        done = subprocess.run(['node', '-e', LOAD_OPERATION, str(tmp_path / 'script'), str(tmp_path / 'answer')],
+                              capture_output=True, text=True, timeout=60)
+        assert done.stderr == '', path
+        page = json.loads(done.stdout)
+        listed = {agent['paw']: (agent['host'], agent['platform']) for agent in page['agents']}
+        assert [step['paw'] for step in page['steps']] == [gone.paw, stays.paw], path
+        assert listed == {agent.paw: (agent.host, agent.platform) for agent in (gone, stays)}, path
+        assert page['icons'] in ([None, None], ['fab fa-windows', 'fab fa-linux']), path
 
 
 async def test_a_long_command_is_printed_in_full(gui, operation, pages):

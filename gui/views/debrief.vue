@@ -668,7 +668,7 @@ export default {
             this.$api.post('/plugin/debrief/report', { operations: [this.selectedOperationId] }).then((data) => {
                 data = data.data;
                 this.stats = data.operations;
-                this.agents = data.operations.map((o) => o.host_group).flat();
+                this.agents = data.agents;
 
                 this.steps = [];
                 this.stats.forEach((stat) => {

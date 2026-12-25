@@ -87,7 +87,8 @@ class DebriefGui(BaseWorld):
                       if str(o.id) in data.get('operations')]
         op_displays = [o.display for o in operations]
         ttps = DebriefService.generate_ttps(operations)
-        return web.json_response(dict(operations=op_displays, ttps=ttps))
+        agents = [agent.display for agent in agents_of(operations).values()]
+        return web.json_response(dict(operations=op_displays, agents=agents, ttps=ttps))
 
     async def topology(self, request):
         try:

@@ -11,7 +11,10 @@ const MOCK_OPERATIONS = [
   { id: 'op-002', name: 'Test Operation Beta', state: 'running', planner: { name: 'batch' }, objective: { name: 'custom-obj' }, start: '2025-01-02 12:00:00' },
 ];
 
+const MOCK_AGENT = { paw: 'abc123', host: 'workstation1', platform: 'windows', username: 'admin', privilege: 'Elevated', exe_name: 'sandcat.exe' };
+
 const MOCK_REPORT = {
+  agents: [MOCK_AGENT],
   operations: [
     {
       name: 'Test Operation Alpha',
@@ -20,7 +23,7 @@ const MOCK_REPORT = {
       objective: { name: 'default' },
       start: '2025-01-01 00:00:00',
       host_group: [
-        { paw: 'abc123', host: 'workstation1', platform: 'windows', username: 'admin', privilege: 'Elevated', exe_name: 'sandcat.exe' },
+        MOCK_AGENT,
       ],
       chain: [
         { id: 'link-1', status: 0, finish: '2025-01-01 00:01:00', ability: { name: 'whoami' }, paw: 'abc123', command: 'd2hvYW1p' },

@@ -34,5 +34,10 @@ class Agent:
         return self.paw
 
     @property
+    def display(self):
+        shown = {name: value for name, value in vars(self).items() if value is None or isinstance(value, (str, int))}
+        return {name: '' if value is None else value for name, value in shown.items()}
+
+    @property
     def display_name(self):
         return f'{self.host}${self.username}'

@@ -253,6 +253,52 @@ class TestIndexBundle:
         idx = index_bundle(bundle)
         assert 'analytics_by_tid' in idx
 
+    def _revoked_bundle(self, techniques, revoked_by):
+        '''Techniques are (stix id, technique ID, revoked); DET0001/AN0001 detect ap-new.'''
+        objects = [
+            {'type': 'attack-pattern', 'id': stix_id, 'name': tid, 'revoked': revoked,
+             'external_references': [{'source_name': 'mitre-attack', 'external_id': tid}]}
+            for stix_id, tid, revoked in techniques
+        ]
+        objects += [
+            {'type': 'relationship', 'id': f'rel-{old}', 'relationship_type': 'revoked-by',
+             'source_ref': old, 'target_ref': new}
+            for old, new in revoked_by
+        ]
+        objects += [
+            {'type': 'x-mitre-detection-strategy', 'id': 'ds-1', 'name': 'Strat',
+             'external_references': [{'external_id': 'DET0001'}], 'x_mitre_analytic_refs': ['an-1']},
+            {'type': 'x-mitre-analytic', 'id': 'an-1', 'name': 'Analytic 0001', 'x_mitre_platforms': ['Windows'],
+             'external_references': [{'external_id': 'AN0001'}]},
+            {'type': 'relationship', 'id': 'rel-detects', 'relationship_type': 'detects',
+             'source_ref': 'ds-1', 'target_ref': 'ap-new'},
+        ]
+        return self._make_bundle(objects)
+
+    def test_revoked_technique_uses_replacement_detections(self):
+        idx = index_bundle(self._revoked_bundle(
+            [('ap-old', 'T1562.001', True), ('ap-new', 'T1685', False)], [('ap-old', 'ap-new')]))
+        assert [s['det_id'] for s in idx['strategies_by_tid']['T1562.001']] == ['DET0001']
+        assert idx['analytics_by_tid']['T1562.001'] == idx['analytics_by_tid']['T1685'] != []
+
+    def test_revoked_technique_follows_chain(self):
+        idx = index_bundle(self._revoked_bundle(
+            [('ap-old', 'T1000', True), ('ap-mid', 'T1001', True), ('ap-new', 'T1002', False)],
+            [('ap-old', 'ap-mid'), ('ap-mid', 'ap-new')]))
+        assert [s['det_id'] for s in idx['strategies_by_tid']['T1000']] == ['DET0001']
+
+    def test_revoked_technique_loop_ends(self):
+        idx = index_bundle(self._revoked_bundle(
+            [('ap-a', 'T1000', True), ('ap-b', 'T1001', True), ('ap-new', 'T1002', False)],
+            [('ap-a', 'ap-b'), ('ap-b', 'ap-a')]))
+        assert set(idx['strategies_by_tid']) == {'T1002'}
+
+    def test_active_technique_not_replaced_by_revoked_duplicate(self):
+        idx = index_bundle(self._revoked_bundle(
+            [('ap-old', 'T1000', True), ('ap-live', 'T1000', False), ('ap-new', 'T1002', False)],
+            [('ap-old', 'ap-new')]))
+        assert 'T1000' not in idx['strategies_by_tid']
+
     def test_indexes_techniques(self):
         bundle = self._make_bundle([
             {'type': 'attack-pattern', 'id': 'ap-1',

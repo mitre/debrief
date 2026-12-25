@@ -124,6 +124,7 @@ def index_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
             - collect analytics via x_mitre_analytic_refs
             - map strategy → techniques based on external_references containing T#### IDs
         6. Deduplicates all lists
+        7. Gives each revoked technique the detections of the technique that replaced it
     '''
     # Skip revoked objects
     objs = [o for o in bundle.get('objects', []) if not o.get('revoked', False)]
@@ -272,6 +273,15 @@ def index_bundle(bundle: Dict[str, Any]) -> Dict[str, Any]:
         strategies_by_tid[tid] = out
 
     # ----------------------------------------------------------------------
+    # PASS 4 — Revoked techniques share the detections of their replacement
+    # ----------------------------------------------------------------------
+    for old_tid, new_tid in _revoked_replacements(bundle, attack_pattern_id_to_tid).items():
+        if new_tid in strategies_by_tid:
+            strategies_by_tid[old_tid] = strategies_by_tid[new_tid]
+        if new_tid in analytics_by_tid:
+            analytics_by_tid[old_tid] = analytics_by_tid[new_tid]
+
+    # ----------------------------------------------------------------------
     # RETURN INDEX STRUCTURE
     # ----------------------------------------------------------------------
     return {
@@ -329,6 +339,36 @@ def get_attack18() -> Attack18Map:
 
 def _parent_tid(tid: str) -> str:
     return (tid or '').split('.')[0].upper() if tid else ''
+
+
+def _revoked_replacements(bundle: Dict[str, Any], active: Dict[str, str]) -> Dict[str, str]:
+    '''
+    Map each revoked technique ID to the active technique ID that replaced it,
+    following ATT&CK's 'revoked-by' relationships.
+
+    `active` maps the STIX id of every active technique to its technique ID.
+    '''
+    revoked, revoked_by = {}, {}
+    for o in bundle.get('objects', []):
+        typ = o.get('type', '').lower()
+        if typ == 'attack-pattern' and o.get('revoked', False):
+            revoked[o.get('id')] = _extract_tid(o)
+        elif typ == 'relationship' and o.get('relationship_type', '').lower() == 'revoked-by':
+            revoked_by[o.get('source_ref')] = o.get('target_ref')
+
+    active_tids = set(active.values())
+    replacements = {}
+    for old_id, old_tid in revoked.items():
+        if not old_tid or old_tid in active_tids:
+            continue
+        # A replacement can itself have been revoked later
+        new_id, seen = old_id, set()
+        while new_id in revoked_by and new_id not in seen:
+            seen.add(new_id)
+            new_id = revoked_by[new_id]
+        if new_id in active:
+            replacements[old_tid] = active[new_id]
+    return replacements
 
 
 def _extract_tid(o: Dict[str, Any]) -> Optional[str]:

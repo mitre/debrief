@@ -347,6 +347,18 @@ class TestBuildFactD3:
                 assert len(lines) == len(left) + (2 if 'whole' in shown else 0)
 
     @pytest.mark.asyncio
+    async def test_operation_without_fact_source(self, mock_services, make_operation, make_fact):
+        """Its facts are drawn all the same, each with a line from the operation."""
+        svc = _svc(mock_services)
+        op = make_operation(facts=[make_fact(unique='f1'), make_fact(unique='f2')])
+        op.source = None
+        mock_services['data_svc'].locate.return_value = [op]
+        graph = await svc.build_fact_d3(['op-1'])
+        ids = [n['id'] for n in graph['nodes'] if n['type'] == 'fact']
+        assert len(ids) == 2
+        assert [(lnk['source'], lnk['target']) for lnk in graph['links']] == [('op-1', id_) for id_ in ids]
+
+    @pytest.mark.asyncio
     async def test_relationship_without_target(self, mock_services, make_operation, make_fact):
         """An operation that an older Caldera saved may hold one."""
         svc = _svc(mock_services)

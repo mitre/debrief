@@ -49,8 +49,8 @@ MIN_GRAPH_SECTIONS = 5
 MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
-MIN_LINE_CASES = 18
-MIN_LINES = 960
+MIN_LINE_CASES = 26
+MIN_LINES = 1370
 MIN_STAND_INS = 6
 MIN_VIEWS = 23
 MIN_VIEWS_WITH_AGENTS = 10
@@ -304,8 +304,14 @@ def _lists(operation):
     return [name for name, value in vars(operation).items() if isinstance(value, list) and value]
 
 
+def _may_be_missing(operation):
+    """What the operation holds here, and a new operation of Caldera does not have yet, such as its fact source."""
+    return [name for name, value in vars(Operation(name='new')).items() if value is None and getattr(operation, name, None)]
+
+
 def _ways_to_lose_something(operation):
-    """By name: a change that takes one object out of a list of the operation, or leaves out what an object says of another."""
+    """By name: a change that empties a list of the operation, takes one object out of it, leaves out what an object says of
+    another, or takes away what an operation may be without."""
     def take_out(name, number):
         return lambda op: getattr(op, name).pop(number)
 
@@ -314,7 +320,8 @@ def _ways_to_lose_something(operation):
 
     objects = [(name, number, obj) for name in _lists(operation) for number, obj in enumerate(getattr(operation, name))]
     ids = [agent.paw for agent in operation.agents] + [link.id for link in operation.chain]
-    ways = {}
+    ways = {f'{name} are all gone': (lambda op, name=name: getattr(op, name).clear()) for name in _lists(operation)}
+    ways.update({f'{name} is None': (lambda op, name=name: setattr(op, name, None)) for name in _may_be_missing(operation)})
     for name, number, obj in objects:
         ways[f'{name} {number} is gone'] = take_out(name, number)
         for field, value in vars(obj).items():

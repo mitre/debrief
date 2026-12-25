@@ -117,7 +117,7 @@ class DebriefService(BaseService):
                             timestamp=fact.created.strftime('%Y-%m-%dT%H:%M:%S'))
                 op_nodes.append(node)
 
-                if fact in operation.source.facts:
+                if operation.source and fact in operation.source.facts:
                     d3_link = dict(source=op_id, target=node_id, type='relationship')
                     op_links.append(d3_link)
 

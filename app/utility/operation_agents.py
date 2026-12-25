@@ -24,5 +24,5 @@ def _agent_of_step(operation, link):
     told = dict(host=link.host, platform=link.executor and link.executor.platform)
     # Caldera gives every new agent a group and a privilege. The step does not tell them, so they stay empty.
     agent = Agent(paw=link.paw, group=None, privilege='', **{name: value for name, value in told.items() if value})
-    agent.created = link.decide  # the first time that is known of it
+    agent.created = agent.last_seen = link.decide  # the only time that the step tells of it
     return agent

@@ -84,7 +84,9 @@ class DebriefService(BaseService):
             if agent.origin_link_id:
                 operation = await self.app_svc.find_op_with_link(agent.origin_link_id)
                 if operation in operations:
-                    link = next(lnk for lnk in operation.chain if lnk.id == agent.origin_link_id)
+                    link = next((lnk for lnk in operation.chain if lnk.id == agent.origin_link_id), None)
+                    if not link:  # Caldera also finds steps that are only suggested; they started no agent
+                        continue
                     link_graph_id = id_store['link' + link.unique] = max(id_store.values()) + 1
                     graph_output['nodes'].append(dict(type='link', name=link.ability.technique_name, id=link_graph_id,
                                                       status=link.status, operation=operation.id,
@@ -344,20 +346,17 @@ class DebriefService(BaseService):
         # --- Build edges from chain order + origin_link_id ---
         # First: explicit lateral movement via origin_link_id
         agents_with_origin = set()
-        for op in operations:
-            for agent in agents_of([op]).values():
-                if agent.origin_link_id:
-                    origin_link = next((lnk for lnk in op.chain if lnk.id == agent.origin_link_id), None)
-                    if origin_link:
-                        source_paw = origin_link.paw
-                        if source_paw in hosts:
-                            hosts[agent.paw]['origin_agent'] = source_paw
-                            edges.append(dict(
-                                source=source_paw, target=agent.paw,
-                                type='lateral_movement',
-                                technique=f'{origin_link.ability.technique_id} {origin_link.ability.technique_name}',
-                            ))
-                            agents_with_origin.add(agent.paw)
+        steps = {link.id: link for op in operations for link in op.chain or []}
+        for agent in agents.values():
+            origin_link = steps.get(agent.origin_link_id)
+            if origin_link and origin_link.paw in hosts:
+                hosts[agent.paw]['origin_agent'] = origin_link.paw
+                edges.append(dict(
+                    source=origin_link.paw, target=agent.paw,
+                    type='lateral_movement',
+                    technique=f'{origin_link.ability.technique_id} {origin_link.ability.technique_name}',
+                ))
+                agents_with_origin.add(agent.paw)
 
         # Second: agents without origin_link_id connect directly to C2
         # Only agents with an explicit origin_link_id (lateral movement) get

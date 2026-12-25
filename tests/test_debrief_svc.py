@@ -1,4 +1,5 @@
 """Exhaustive tests for app/debrief_svc.py — DebriefService."""
+import itertools
 import pytest
 from datetime import datetime
 from types import SimpleNamespace
@@ -10,6 +11,7 @@ from app.objects.secondclass.c_executor import Executor
 from app.objects.secondclass.c_link import Link
 from app.utility.config_util import CONTACT_SECRETS
 from plugins.debrief.app.debrief_svc import DebriefService
+from plugins.debrief.app.utility.operation_agents import agents_of
 
 
 # ---------------------------------------------------------------------------
@@ -387,6 +389,45 @@ class TestBuildAttackpathD3:
         assert node['attrs'] == dict(paw='gone', host='first-host', platform='linux', group=None)
         assert node['timestamp'] == link.decide.strftime('%Y-%m-%dT%H:%M:%S')
         assert topology['hosts']['gone']['privilege'] == ''
+        assert agents_of([op])['gone'].last_seen == link.decide
+
+    async def test_step_that_started_the_agent_is_only_suggested(self, mock_services, make_operation, make_link):
+        """Caldera finds an operation also by a suggested step. Such a step did not run: the agent is drawn without it."""
+        op = make_operation(agents=[Agent(paw='started', host='second-host', origin_link_id='suggested')], chain=[])
+        op.potential_links = [make_link(unique='suggested')]
+        mock_services['data_svc'].locate.return_value = [op]
+        mock_services['app_svc'].find_op_with_link.return_value = op
+
+        graph = await _svc(mock_services).build_attackpath_d3([op.id])
+
+        assert [node['name'] for node in graph['nodes']] == ['C2 Server', 'started (second-host$unknown)']
+        assert [line['type'] for line in graph['links']] == ['agent_contact']
+
+    async def test_topology_and_path_agree_who_started_an_agent(self, mock_services, make_operation):
+        """For two operations, whichever of them still lists each agent and has steps of it."""
+        def step(step_id, paw):
+            return Link(id=step_id, paw=paw, ability=Ability(ability_id='one', name='Start an agent'))
+
+        starter, started = Agent(paw='a'), Agent(paw='b', origin_link_id='start')
+        lists = [[], [starter], [started], [starter, started]]
+        with_line = 0
+        for first, second, *has_step in itertools.product(lists, lists, [False, True], [False, True]):
+            steps = [[step(f'step {number}', 'b')] if has else [] for number, has in enumerate(has_step)]
+            operations = {'one': make_operation(op_id='one', agents=first, chain=[step('start', 'a')] + steps[0]),
+                          'two': make_operation(op_id='two', agents=second, chain=steps[1])}
+            mock_services['data_svc'].locate.side_effect = [[op] for op in operations.values()] * 2
+            mock_services['app_svc'].find_op_with_link.return_value = operations['one']
+            svc = _svc(mock_services)
+            graph, topology = await svc.build_attackpath_d3(operations), await svc.build_topology(operations)
+
+            lines = [(line['source'], line['target']) for line in graph['links'] if line['type'] == 'next_link']
+            paws = {node['id']: node['attrs']['paw'] for node in graph['nodes'] if node['type'] == 'agent'}
+            path = [(paws[start], paws[end]) for start, step in lines for again, end in lines if step == again]
+            assert path == [(edge['source'], edge['target']) for edge in topology['edges'] if edge['type'] == 'lateral_movement']
+            assert path == ([('a', 'b')] if started in first + second else [])
+            with_line += len(path)
+
+        assert with_line >= 48
 
 
 # ===========================================================================

@@ -264,6 +264,16 @@ class TestStatisticsSection:
             result = await section.generate_section_elements(styles, operations=[op])
             assert len(result) >= 2
 
+    @pytest.mark.asyncio
+    async def test_operation_without_planner_and_objective(self, styles, make_operation):
+        """Caldera gives an operation its objective at the start, so one that it refused to start has none."""
+        section = _mock_section(statistics_mod)
+        op = make_operation()
+        op.planner = op.objective = None
+        with patch.object(section, 'generate_table', return_value=MagicMock()) as table:
+            await section.generate_section_elements(styles, operations=[op])
+        assert table.call_args.args[0][1] == [op.name, op.state, '', '', op.finish]
+
 
 # ===========================================================================
 # Steps Graph Section

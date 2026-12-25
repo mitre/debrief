@@ -56,6 +56,7 @@ MIN_VIEWS = 23
 MIN_VIEWS_WITH_AGENTS = 10
 MIN_LISTS_OF_STEPS = 2
 MIN_PAGES = 2
+MIN_MAY_BE_MISSING = 4
 NEVER_LEFT_OUT = {'source': 'Caldera takes no relationship without it'}
 ANSWERS_WITHOUT_AGENTS = {'splash': 'the page itself, it asks for the rest later'}
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
@@ -443,6 +444,27 @@ async def test_every_view_shows_an_agent_that_is_not_in_the_list_any_more(views,
     assert _found(unknown, told) == _found(listed, told)
     assert not any(agent.username in text for agent in lost for text in unknown.values())
     assert other_team == unknown
+
+
+async def test_every_view_is_built_without_what_an_operation_may_be_without(views, two_agents):
+    """Without a fact source, a planner or an objective, each view is built and shows the agents as before."""
+    told = [text for agent in two_agents.agents for text in (agent.paw, agent.host)]
+    whole, names, failures = _found(await views(two_agents), told), _may_be_missing(two_agents), {}
+
+    for name in names:
+        held = getattr(two_agents, name)
+        setattr(two_agents, name, None)
+        try:
+            shown = _found(await views(two_agents), told)
+            bad = [view for view in whole if shown[view] != whole[view]]
+        except Exception as e:
+            bad = repr(e)
+        if bad:
+            failures[name] = str(bad)[:200]
+        setattr(two_agents, name, held)
+
+    assert len(names) >= MIN_MAY_BE_MISSING
+    assert failures == {}
 
 
 async def test_operation_of_caldera_remembers_an_agent(needs_caldera, two_agents, views):

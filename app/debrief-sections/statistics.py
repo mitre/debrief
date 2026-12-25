@@ -36,7 +36,8 @@ class DebriefReportSection(BaseReportSection):
         data = [['Name', 'State', 'Planner', 'Objective', 'Time']]
         for o in operations:
             finish = o.finish if o.finish else 'Not finished'
-            data.append([o.name, o.state, o.planner.name, o.objective.name, finish])
+            planner, objective = (held.name if held else '' for held in (o.planner, o.objective))
+            data.append([o.name, o.state, planner, objective, finish])
         flowable_list.append(self.generate_table(data, '*'))
 
         return flowable_list

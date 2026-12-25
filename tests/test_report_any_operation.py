@@ -48,7 +48,7 @@ MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
 MIN_STAND_INS = 6
-MIN_VIEWS = 15
+MIN_VIEWS = 16
 MIN_VIEWS_WITH_AGENTS = 6
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 

@@ -534,7 +534,7 @@ def _pages_that_load_an_operation():
         if os.path.splitext(path)[1] != '.vue':
             continue
         with open(path, encoding='utf-8') as f:
-            scripts = [script for script in re.findall(r'<script>(.*?)</script>', f.read(), re.DOTALL) if '/plugin/debrief/report' in script]
+            scripts = [script for script in re.findall(r'<script>(.*?)</script>', f.read(), re.DOTALL) if '/api/v2/plugins/debrief/report' in script]
         for script in scripts:
             script = re.sub(r'^import .*$', '', script, flags=re.MULTILINE)
             yield path, script.replace('export default', 'const page =') + '\nreturn { ...page.data(), ...page.methods };'

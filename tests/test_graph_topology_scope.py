@@ -62,7 +62,7 @@ def gui(mock_services, make_operation, make_agent, make_link):
 
 async def _call(gui, handler, query, op_ids, access):
     gui.auth_svc.get_permissions = AsyncMock(return_value=access)
-    request = make_mocked_request('GET', f'/plugin/debrief/{handler}?{query}operations={op_ids}')
+    request = make_mocked_request('GET', f'/api/v2/plugins/debrief/{handler}?{query}operations={op_ids}')
     response = await getattr(gui, handler)(request)
     return response.status, response.text
 

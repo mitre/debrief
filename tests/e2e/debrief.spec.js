@@ -61,13 +61,13 @@ async function mockDebriefRoutes(page, overrides = {}) {
   const defaults = {
     '**/api/v2/operations': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_OPERATIONS) }),
-    '**/plugin/debrief/report': (route) =>
+    '**/api/v2/plugins/debrief/report': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_REPORT) }),
-    '**/plugin/debrief/graph**': (route) =>
+    '**/api/v2/plugins/debrief/graph**': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ nodes: [], links: [] }) }),
-    '**/plugin/debrief/sections': (route) =>
+    '**/api/v2/plugins/debrief/sections': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_SECTIONS) }),
-    '**/plugin/debrief/logos': (route) =>
+    '**/api/v2/plugins/debrief/logos': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ logos: [] }) }),
   };
   const routes = { ...defaults, ...overrides };
@@ -87,7 +87,7 @@ async function selectFirstOperation(page) {
   const select = page.locator('select').first();
   await select.selectOption({ index: 1 });
   // Wait for the report API response to arrive
-  await page.waitForResponse((resp) => resp.url().includes('/plugin/debrief/report'), { timeout: 10_000 }).catch(() => {});
+  await page.waitForResponse((resp) => resp.url().includes('/api/v2/plugins/debrief/report'), { timeout: 10_000 }).catch(() => {});
 }
 
 // ===========================================================================
@@ -152,7 +152,7 @@ test.describe('Debrief operation selection', () => {
   test('selecting an operation should trigger report loading', async ({ page }) => {
     let reportRequested = false;
     await mockDebriefRoutes(page, {
-      '**/plugin/debrief/report': (route) => {
+      '**/api/v2/plugins/debrief/report': (route) => {
         reportRequested = true;
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_REPORT) });
       },
@@ -232,7 +232,7 @@ test.describe('Debrief PDF download', () => {
   test('report modal Download button triggers PDF API call', async ({ page }) => {
     let pdfRequested = false;
     await mockDebriefRoutes(page, {
-      '**/plugin/debrief/pdf': (route) => {
+      '**/api/v2/plugins/debrief/pdf': (route) => {
         pdfRequested = true;
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ filename: 'debrief-report.pdf', pdf_bytes: '' }) });
       },
@@ -244,7 +244,7 @@ test.describe('Debrief PDF download', () => {
     await page.locator('.modal.is-active').waitFor({ state: 'visible', timeout: 5_000 });
     const downloadBtn = page.locator('.modal.is-active button', { hasText: 'Download' });
     await downloadBtn.click();
-    await page.waitForResponse((resp) => resp.url().includes('/plugin/debrief/pdf'), { timeout: 10_000 }).catch(() => {});
+    await page.waitForResponse((resp) => resp.url().includes('/api/v2/plugins/debrief/pdf'), { timeout: 10_000 }).catch(() => {});
     expect(pdfRequested).toBeTruthy();
   });
 });
@@ -261,7 +261,7 @@ test.describe('Debrief JSON export', () => {
   test('clicking JSON button should trigger JSON API call', async ({ page }) => {
     let jsonRequested = false;
     await mockDebriefRoutes(page, {
-      '**/plugin/debrief/json': (route) => {
+      '**/api/v2/plugins/debrief/json': (route) => {
         jsonRequested = true;
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ filename: 'debrief-report', operations: [] }) });
       },
@@ -270,7 +270,7 @@ test.describe('Debrief JSON export', () => {
     await selectFirstOperation(page);
 
     await page.locator('button', { hasText: 'Download Operation JSON' }).click();
-    await page.waitForResponse((resp) => resp.url().includes('/plugin/debrief/json'), { timeout: 10_000 }).catch(() => {});
+    await page.waitForResponse((resp) => resp.url().includes('/api/v2/plugins/debrief/json'), { timeout: 10_000 }).catch(() => {});
     expect(jsonRequested).toBeTruthy();
   });
 });
@@ -356,7 +356,7 @@ test.describe('Debrief error states', () => {
 
   test('should handle report API failure gracefully', async ({ page }) => {
     await mockDebriefRoutes(page, {
-      '**/plugin/debrief/report': (route) =>
+      '**/api/v2/plugins/debrief/report': (route) =>
         route.fulfill({ status: 500, body: 'Report generation failed' }),
     });
     await navigateToDebrief(page);
@@ -366,7 +366,7 @@ test.describe('Debrief error states', () => {
 
   test('should handle PDF download failure gracefully', async ({ page }) => {
     await mockDebriefRoutes(page, {
-      '**/plugin/debrief/pdf': (route) =>
+      '**/api/v2/plugins/debrief/pdf': (route) =>
         route.fulfill({ status: 500, body: 'PDF generation failed' }),
     });
     await navigateToDebrief(page);
@@ -376,20 +376,20 @@ test.describe('Debrief error states', () => {
     await page.locator('.modal.is-active').waitFor({ state: 'visible', timeout: 5_000 });
     const downloadBtn = page.locator('.modal.is-active button', { hasText: 'Download' });
     await downloadBtn.click();
-    await page.waitForResponse((resp) => resp.url().includes('/plugin/debrief/pdf'), { timeout: 10_000 }).catch(() => {});
+    await page.waitForResponse((resp) => resp.url().includes('/api/v2/plugins/debrief/pdf'), { timeout: 10_000 }).catch(() => {});
     await expect(page.locator('h2', { hasText: 'Debrief' })).toBeVisible();
   });
 
   test('should handle JSON export failure gracefully', async ({ page }) => {
     await mockDebriefRoutes(page, {
-      '**/plugin/debrief/json': (route) =>
+      '**/api/v2/plugins/debrief/json': (route) =>
         route.fulfill({ status: 500, body: 'JSON export failed' }),
     });
     await navigateToDebrief(page);
     await selectFirstOperation(page);
 
     await page.locator('button', { hasText: 'Download Operation JSON' }).click();
-    await page.waitForResponse((resp) => resp.url().includes('/plugin/debrief/json'), { timeout: 10_000 }).catch(() => {});
+    await page.waitForResponse((resp) => resp.url().includes('/api/v2/plugins/debrief/json'), { timeout: 10_000 }).catch(() => {});
     await expect(page.locator('h2', { hasText: 'Debrief' })).toBeVisible();
   });
 

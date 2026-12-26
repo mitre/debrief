@@ -95,6 +95,7 @@ async def test_every_part_of_the_page_gets_what_it_asks_for(caldera, tmp_path):
     page = json.loads(done)
     assert len(page['parts']) >= MIN_PARTS and len({request['path'].split('?')[0] for request in page['asked']}) >= MIN_ADDRESSES
     assert [request for request in page['asked'] if request.get('status') != 200] == []
+    assert [request['path'] for request in page['asked'] if not request['path'].startswith(('/api/v2/', '/debrief/'))] == []
     assert page['told'] == []
     assert page['showCommandModal'] and page['command'] == link.display['command']
     assert (page['commandOutput']['stdout'], page['commandOutput']['stderr']) == ('root', 'a warning')

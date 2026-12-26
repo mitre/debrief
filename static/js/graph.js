@@ -144,7 +144,7 @@ function updateReportGraph(operations) {
     ].filter((graph) => !graph.svg.empty()) // only the graphs that the page shows
 
     graphs.forEach((graph) => {
-        apiV2('GET', `/plugin/debrief/graph?type=${graph.type}&operations=${operations.join()}`).then((graphData) => {
+        apiV2('GET', `/api/v2/plugins/debrief/graph?type=${graph.type}&operations=${operations.join()}`).then((graphData) => {
             graph.nodes = graphData.nodes;
             graph.links = graphData.links;
 

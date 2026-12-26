@@ -130,7 +130,7 @@ class TestStoredResults:
 def pdf(caldera):
     """Asks for the report of operations with the key of a team, and returns the texts in it."""
     async def ask(access, *operations):
-        answer = await caldera.client.post('/plugin/debrief/pdf', headers=caldera.keys[access], json={
+        answer = await caldera.client.post('/api/v2/plugins/debrief/pdf', headers=caldera.keys[access], json={
             'operations': operations, 'graphs': {}, 'report-sections': ['steps-table', 'step-output']})
         assert answer.status == 200
         return ' '.join(_drawn((await answer.json())['pdf_bytes'].encode()))

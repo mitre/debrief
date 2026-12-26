@@ -22,14 +22,14 @@ async def enable(services):
     # Static routes
     app.router.add_static('/debrief', 'plugins/debrief/static/', append_version=True)
     app.router.add_static('/logodebrief', 'plugins/debrief/uploads/header-logos/', append_version=True)
-    app.router.add_route('POST', '/plugin/debrief/report', debrief_gui.report)
-    app.router.add_route('*', '/plugin/debrief/graph', debrief_gui.graph)
-    app.router.add_route('POST', '/plugin/debrief/pdf', debrief_gui.download_pdf)
-    app.router.add_route('POST', '/plugin/debrief/json', debrief_gui.download_json)
-    app.router.add_route('GET', '/plugin/debrief/logos', debrief_gui.all_logos)
-    app.router.add_route('GET', '/plugin/debrief/sections', debrief_gui.report_sections)
-    app.router.add_route('POST', '/plugin/debrief/logo', debrief_gui.upload_logo)
-    app.router.add_route('GET', '/plugin/debrief/topology', debrief_gui.topology)
+    app.router.add_route('POST', '/api/v2/plugins/debrief/report', debrief_gui.report)
+    app.router.add_route('*', '/api/v2/plugins/debrief/graph', debrief_gui.graph)
+    app.router.add_route('POST', '/api/v2/plugins/debrief/pdf', debrief_gui.download_pdf)
+    app.router.add_route('POST', '/api/v2/plugins/debrief/json', debrief_gui.download_json)
+    app.router.add_route('GET', '/api/v2/plugins/debrief/logos', debrief_gui.all_logos)
+    app.router.add_route('GET', '/api/v2/plugins/debrief/sections', debrief_gui.report_sections)
+    app.router.add_route('POST', '/api/v2/plugins/debrief/logo', debrief_gui.upload_logo)
+    app.router.add_route('GET', '/api/v2/plugins/debrief/topology', debrief_gui.topology)
 
     # The file comes with the plugin. A start downloads nothing, because it can also be asked for on a web page
     if not os.path.exists(CACHE_PATH):

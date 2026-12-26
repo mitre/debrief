@@ -583,7 +583,7 @@ export default {
   },
   methods: {
     initPage() {
-            this.$api.get('/plugin/debrief/sections').then((data) => {
+            this.$api.get('/api/v2/plugins/debrief/sections').then((data) => {
                 this.reportSections = data.data.report_sections;
             }).catch((error) => {
                 console.error(error);
@@ -600,7 +600,7 @@ export default {
             this.$api.get('/api/v2/operations').then((operations) => {
                 this.operations = operations.data;
                 this.initReportSections();
-                return this.$api.get('/plugin/debrief/logos');
+                return this.$api.get('/api/v2/plugins/debrief/logos');
             }).then(async (data) => {
                 this.logos = data.data.logos;
                 if (typeof moveLegend !== 'undefined') {
@@ -665,7 +665,7 @@ export default {
 
         loadOperation() {
             if (!this.selectedOperationId.length) return;
-            this.$api.post('/plugin/debrief/report', { operations: [this.selectedOperationId] }).then((data) => {
+            this.$api.post('/api/v2/plugins/debrief/report', { operations: [this.selectedOperationId] }).then((data) => {
                 data = data.data;
                 this.stats = data.operations;
                 this.agents = data.agents;
@@ -699,7 +699,7 @@ export default {
                 this.topoStepCounts = {};
                 this.topoShowAll = false;
                 this.replayCursor = -1;
-                this.$api.get(`/plugin/debrief/topology?operations=${this.selectedOperationId}`).then((topo) => {
+                this.$api.get(`/api/v2/plugins/debrief/topology?operations=${this.selectedOperationId}`).then((topo) => {
                     this.topoData = topo.data;
                     // Only C2 visible — press play to start revealing
                 }).catch((err) => console.error('Topology load failed:', err));
@@ -800,7 +800,7 @@ export default {
 
             let formData = new FormData()
             formData.append('header-logo', el.target.files[0])
-            this.$api.post('/plugin/debrief/logo', formData, false).then((data) => {
+            this.$api.post('/api/v2/plugins/debrief/logo', formData, false).then((data) => {
                 data = data.data;
                 this.logos.push(data.filename);
                 this.logoFilename = data.filename;
@@ -825,7 +825,7 @@ export default {
                 'report-sections': this.activeReportSections,
                 'header-logo': this.logoFilename
             };
-            this.$api.post('/plugin/debrief/pdf', requestBody, true).then((data) => {
+            this.$api.post('/api/v2/plugins/debrief/pdf', requestBody, true).then((data) => {
                 data = data.data;
                 let dataStr = URL.createObjectURL(new Blob([data["pdf_bytes"]], { type: "application/pdf" }));
                 let downloadAnchorNode = document.createElement("a");
@@ -849,7 +849,7 @@ export default {
         },
 
         downloadJSON() {
-          this.$api.post('/plugin/debrief/json', { 'operations': [this.selectedOperationId] }).then((data) => {
+          this.$api.post('/api/v2/plugins/debrief/json', { 'operations': [this.selectedOperationId] }).then((data) => {
                 data = data.data;
                 this.downloadJson(data.filename, data);
             }).catch((error) => {

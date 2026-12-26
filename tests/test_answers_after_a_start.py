@@ -34,10 +34,10 @@ from app.objects.secondclass.c_link import Link
 from app.utility.base_world import BaseWorld
 
 PLUGIN = Path(__file__).resolve().parent.parent
-PDF, SECTIONS = '/plugin/debrief/pdf', '/plugin/debrief/sections'
+PDF, SECTIONS = '/api/v2/plugins/debrief/pdf', '/api/v2/plugins/debrief/sections'
 LOGO = 'logo.png'
 # An address that takes a form in place of JSON
-FORMS = {'/plugin/debrief/logo': lambda: {'header-logo': (PLUGIN / 'static' / 'img' / 'caldera.png').read_bytes()}}
+FORMS = {'/api/v2/plugins/debrief/logo': lambda: {'header-logo': (PLUGIN / 'static' / 'img' / 'caldera.png').read_bytes()}}
 TIME = re.compile(r'\d{4}[-_]\d\d[-_]\d\d([T_ ][\d:-]+Z?)?')
 # The least that the plugin takes for the ATT&CK data; the file that comes with it needs seconds for each start
 ATTACK = {'objects': [{'type': 'x-mitre-detection-strategy', 'id': 'one', 'name': 'one'}, {'type': 'x-mitre-analytic', 'id': 'two', 'name': 'two'}]}
@@ -83,7 +83,7 @@ def folder(needs_caldera, tmp_path, monkeypatch):
     for path in PLUGIN.iterdir():
         if not (debrief / path.name).exists():
             (debrief / path.name).symlink_to(path)
-    (debrief / 'uploads' / 'header-logos' / LOGO).write_bytes(FORMS['/plugin/debrief/logo']()['header-logo'])
+    (debrief / 'uploads' / 'header-logos' / LOGO).write_bytes(FORMS['/api/v2/plugins/debrief/logo']()['header-logo'])
     (sections / 'notes.py').write_text(SECTION.format(TEXT))
     (tmp_path / 'attack.json').write_text(json.dumps(ATTACK))
     monkeypatch.setenv('ATTACK_V18_CACHE', str(tmp_path / 'attack.json'))
@@ -142,7 +142,7 @@ def _requests(server, sections):
              if name.startswith('build_') and name.endswith('_d3')]
     for route in server.client.app.router.routes():
         path = route.resource.canonical
-        if path.startswith('/plugin/debrief/') and route.method != 'HEAD':
+        if path.startswith('/api/v2/plugins/debrief/') and route.method != 'HEAD':
             method = 'GET' if route.method == '*' else route.method
             for kind in kinds if path.endswith('/graph') else ['', LOGO] if method != 'GET' and path not in FORMS else ['']:
                 body = {} if method == 'GET' else dict(data=FORMS[path]) if path in FORMS else dict(

@@ -9,6 +9,7 @@ import sys
 from base64 import b64encode
 from datetime import datetime
 from enum import Enum
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -189,6 +190,83 @@ def caldera_settings(monkeypatch):
 def needs_caldera():
     if not IN_CALDERA:
         pytest.skip('needs Caldera: run this test in the plugins folder of Caldera')
+
+
+@pytest.fixture
+async def caldera(needs_caldera, monkeypatch, tmp_path):
+    """Caldera's own services, its API and its older routes in an empty folder, with this plugin where Caldera serves plugins.
+
+    `keys` holds the header of a caller of each team. `run` makes an operation of one step and lets its agent report the result."""
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    import server
+    from app.api.rest_api import RestApi
+    from app.api.v2 import make_app
+    from app.objects.c_ability import Ability
+    from app.objects.c_adversary import Adversary
+    from app.objects.c_agent import Agent
+    from app.objects.c_operation import Operation
+    from app.objects.c_planner import Planner
+    from app.objects.c_plugin import Plugin
+    from app.objects.secondclass.c_executor import Executor
+    from app.objects.secondclass.c_link import Link
+    from app.service.app_svc import AppService
+    from app.service.auth_svc import AuthService
+    from app.service.contact_svc import ContactService
+    from app.service.data_svc import DataService
+    from app.service.file_svc import FileSvc
+    from app.service.knowledge_svc import KnowledgeService
+    from app.service.planning_svc import PlanningService
+    from app.service.rest_svc import RestService
+    from app.utility.base_service import BaseService
+    from plugins.debrief import hook
+
+    plugin, folder = Path(TESTS).parent, tmp_path / 'plugins' / 'debrief'
+    for new in (tmp_path / 'data' / 'results', tmp_path / 'static', folder / 'downloads', folder / 'uploads' / 'header-logos'):
+        new.mkdir(parents=True)
+    for path in [*plugin.iterdir(), *(plugin / 'uploads').glob('*.json')]:
+        if not (folder / path.relative_to(plugin)).exists():
+            (folder / path.relative_to(plugin)).symlink_to(path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(BaseService, '_services', {})
+    monkeypatch.setattr(BaseWorld, '_app_configuration', {})
+    teams = {access: f'{access.name} key' for access in (BaseWorld.Access.RED, BaseWorld.Access.BLUE)}
+    settings = {name: BaseWorld.strip_yml(Path(CALDERA, 'conf', f'{file}.yml'))[0] for name, file in dict(main='default', agents='agents', payloads='payloads').items()}
+    settings['main'].update({f'api_key_{access.name.lower()}': key for access, key in teams.items()}, plugins=['debrief'])
+    for name, section in settings.items():
+        BaseWorld.apply_config(name, section, apply_hash=True)
+    application = web.Application()
+    app_svc = AppService(application)
+    for service in (AuthService, ContactService, DataService, FileSvc, KnowledgeService, PlanningService, RestService):
+        service()
+    data_svc, contact_svc = BaseService.get_service('data_svc'), BaseService.get_service('contact_svc')
+    data_svc.add_service('event_svc', AsyncMock())  # sends events to a port
+    services = BaseService.get_services()
+    await services['auth_svc'].apply(application, BaseWorld.get_config('users'))
+    await services['auth_svc'].set_login_handlers(services)
+    await RestApi(services).enable()
+    app_svc.register_subapp('/api/v2', make_app(services))
+    server.init_swagger_documentation(application)
+    own = web.Application()
+    await app_svc.run_plugin_hook(hook.enable, own)
+    await app_svc.plugin_routes.swap('debrief', own)
+    await data_svc.store(Plugin(name='debrief', enabled=True))
+
+    async def run(name, output, access, stderr=b''):
+        agent = await data_svc.store(Agent(paw=f'{name}-paw'))
+        ability = Ability(ability_id=name, name=f'{name} step', tactic='discovery')
+        link = Link(command=_encode('id'), paw=agent.paw, ability=ability, executor=Executor('sh', 'linux'), id=f'{name}-link')
+        operation = Operation(name=name, id=name, agents=[agent], adversary=Adversary(), planner=Planner(), access=access, use_learning_parsers=False)
+        operation.set_start_details()
+        operation.add_link(link)
+        await data_svc.store(operation)
+        await contact_svc.handle_heartbeat(paw=agent.paw, results=[
+            dict(id=link.id, output=b64encode(output).decode(), stderr=b64encode(stderr).decode(), exit_code='0', pid='1', status='0')])
+        return link
+
+    async with TestClient(TestServer(application)) as client:
+        yield SimpleNamespace(client=client, run=run, router=application.router, keys={access: dict(KEY=key) for access, key in teams.items()})
 
 
 @pytest.fixture

@@ -11,13 +11,9 @@ import re
 import zlib
 
 from io import BytesIO
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
-from aiohttp import web
-from aiohttp.test_utils import TestClient, TestServer
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import SimpleDocTemplate
 
@@ -131,65 +127,24 @@ class TestStoredResults:
 
 
 @pytest.fixture
-async def caldera(needs_caldera, file_svc):
-    """Caldera's own services in an empty folder, with the web routes of this plugin.
-
-    `run` makes an operation of one step and lets its agent report the result; `pdf` asks for the report of operations."""
-    from app.objects.c_agent import Agent
-    from app.objects.c_operation import Operation
-    from app.objects.c_plugin import Plugin
-    from app.objects.secondclass.c_executor import Executor
-    from app.service.app_svc import AppService
-    from app.service.auth_svc import AuthService
-    from app.service.contact_svc import ContactService
-    from app.service.data_svc import DataService
-    from plugins.debrief import hook
-
-    folder = pathlib.Path('plugins', 'debrief')
-    (folder / 'downloads').mkdir(parents=True)
-    for name in ('app', 'conf', 'static', 'uploads'):
-        (folder / name).symlink_to(os.path.join(PLUGIN, name))
-    keys = dict(api_key_red='RED key', api_key_blue='BLUE key')
-    BaseWorld.apply_config('main', {**BaseWorld.get_config(), **keys}, apply_hash=True)
-    application = web.Application()
-    AppService(application)
-    data_svc, contact_svc, auth_svc = DataService(), ContactService(), AuthService()
-    data_svc.add_service('event_svc', AsyncMock())  # sends events to a port
-    await auth_svc.apply(application, {})
-    await hook.enable(BaseService.get_services())
-    await data_svc.store(Plugin(name='debrief', enabled=True))
-
-    async def run(name, output, access, stderr=b''):
-        agent = await data_svc.store(Agent(paw=f'{name}-paw'))
-        ability = Ability(ability_id=name, name=f'{name} step', tactic='discovery')
-        link = Link(command=_encode('id'), paw=agent.paw, ability=ability, executor=Executor('sh', 'linux'), id=f'{name}-link')
-        operation = Operation(name=name, id=name, agents=[agent], access=access, use_learning_parsers=False)
-        operation.add_link(link)
-        await data_svc.store(operation)
-        await contact_svc.handle_heartbeat(paw=agent.paw, results=[
-            dict(id=link.id, output=_encode(output), stderr=_encode(stderr), exit_code='0', pid='1', status='0')])
-        return link
-
-    async def pdf(access, *operations):
-        headers = dict(KEY=f'{access.name} key')
-        await client.get('/plugin/debrief/sections', headers=headers)  # the web page asks for them first
-        answer = await client.post('/plugin/debrief/pdf', headers=headers, json={
+def pdf(caldera):
+    """Asks for the report of operations with the key of a team, and returns the texts in it."""
+    async def ask(access, *operations):
+        answer = await caldera.client.post('/plugin/debrief/pdf', headers=caldera.keys[access], json={
             'operations': operations, 'graphs': {}, 'report-sections': ['steps-table', 'step-output']})
         assert answer.status == 200
         return ' '.join(_drawn((await answer.json())['pdf_bytes'].encode()))
-
-    async with TestClient(TestServer(application)) as client:
-        yield SimpleNamespace(run=run, pdf=pdf)
+    return ask
 
 
 class TestResultsOfAgents:
 
-    async def test_report_prints_what_the_agent_sent(self, caldera):
+    async def test_report_prints_what_the_agent_sent(self, caldera, pdf):
         link = await caldera.run('one', b'uid=0(root) <&>\r\ngid=0\n', BaseWorld.Access.RED, stderr=b'a warning')
         await caldera.run('two', b'\x89PNG\r\n\x1a\n\xff\x00 not a text', BaseWorld.Access.RED)
         await caldera.run('three', b'y' * 10 ** 6, BaseWorld.Access.RED)
 
-        text = await caldera.pdf(BaseWorld.Access.RED, 'one', 'two', 'three')
+        text = await pdf(BaseWorld.Access.RED, 'one', 'two', 'three')
 
         assert link.output is True
         assert text.count('STEP OUTPUT FOR OPERATION') == 3
@@ -197,12 +152,12 @@ class TestResultsOfAgents:
         assert 'PNG' in text and 'not a text' in text
         assert text.count('y' * 50) and CUT in text
 
-    async def test_report_prints_only_operations_of_the_caller(self, caldera):
+    async def test_report_prints_only_operations_of_the_caller(self, caldera, pdf):
         teams = {BaseWorld.Access.RED: 'red', BaseWorld.Access.BLUE: 'blue'}
         for access, name in teams.items():
             await caldera.run(name, f'{name}-result'.encode(), access)
 
         for access, name in teams.items():
-            text = await caldera.pdf(access, 'red', 'blue')
+            text = await pdf(access, 'red', 'blue')
 
             assert [team for team in teams.values() if f'{team}-result' in text] == [name]

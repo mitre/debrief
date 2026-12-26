@@ -740,15 +740,11 @@ export default {
 
         showCommand(id, command, abilityName) {
             this.commandAbilityName = abilityName;
-            let requestBody = {
-                index: 'result',
-                link_id: id
-            };
-            this.$api.post('/api/rest', requestBody).then((data) => {
+            this.$api.get(`/api/v2/operations/${encodeURIComponent(this.selectedOperationId)}/links/${encodeURIComponent(id)}/result`).then((data) => {
                 if (data.data) {
                     try {
                         this.command = data.data.link.command;
-                        this.commandOutput = JSON.parse(b64DecodeUnicode(data.data.output));
+                        this.commandOutput = JSON.parse(b64DecodeUnicode(data.data.result));
                     } catch (error) { // occurs when data is not JSON
                         this.commandOutput = '';
                         console.error(error);

@@ -55,6 +55,15 @@ def _make_link(paw, ability_name='whoami', tactic='discovery', technique_id='T10
     )
 
 
+def _assert_real_step(step, real_links):
+    """A step shown in the topology must be a real (non-cleanup) link, reported with
+    the link's own status: the map never invents a step or a successful outcome."""
+    assert step['id'] in real_links, 'fabricated step %r' % (step['id'],)
+    assert step['status'] == real_links[step['id']].status, \
+        'step %r shows status %r but the link ran with %r' % (
+            step['id'], step['status'], real_links[step['id']].status)
+
+
 def _make_fact(trait, value, collected_by=None):
     from types import SimpleNamespace
     return SimpleNamespace(
@@ -499,3 +508,163 @@ class TestBuildTopologyMultiHop:
 
         result = await svc.build_topology(['op-1'])
         assert result['hosts']['paw1']['primary_ip'] == '10.0.1.10'
+
+
+# ===========================================================================
+# build_topology — an operation that ran no step invents nothing (fix test)
+# ===========================================================================
+class TestBuildTopologyNoFabrication:
+    @pytest.mark.asyncio
+    async def test_two_agents_no_steps_show_no_invented_edge_or_success(self):
+        """Two agents, zero steps: no invented edge and no invented (successful) step.
+
+        Before the fix the map drew a C2 edge, a lateral edge agent1->agent2 and a
+        synthetic status-0 (success) step for each agent, for an operation in which
+        no step ran. A movement and a step outcome must come only from a link that
+        actually ran.
+        """
+        svc = _svc()
+        a1 = _make_agent('paw1', 'host-a', ips=['10.0.1.5'])
+        a2 = _make_agent('paw2', 'host-b', ips=['10.0.1.6'], unique='paw2')
+        op = _make_operation(agents=[a1, a2], chain=[])
+        svc.data_svc.locate = AsyncMock(return_value=[op])
+
+        result = await svc.build_topology(['op-1'])
+
+        # No invented edge of any kind.
+        assert result['edges'] == []
+        # No invented step / replay entry, so no fabricated "success".
+        assert result['replay_sequence'] == []
+        assert all(steps == [] for steps in result['steps_by_host'].values())
+        assert result['hosts']['paw1']['step_count'] == 0
+        assert result['hosts']['paw2']['step_count'] == 0
+        # The agents themselves are still shown as hosts (only the invented events go).
+        assert 'paw1' in result['hosts']
+        assert 'paw2' in result['hosts']
+
+    @pytest.mark.asyncio
+    async def test_real_operation_still_shows_its_movements(self):
+        """A lateral movement caused by a link that ran is still drawn, with the
+        real step and its real status (preservation guard, passes before and after)."""
+        svc = _svc()
+        a1 = _make_agent('paw1', 'web01', ips=['10.0.1.5'])
+        lat = _make_link('paw1', ability_name='psexec', tactic='lateral-movement',
+                         technique_id='T1021.002', technique_name='SMB Admin Shares',
+                         link_id='lat-1', status=0)
+        a2 = _make_agent('paw2', 'dc01', ips=['192.168.5.1'], unique='paw2',
+                         origin_link_id='lat-1')
+        op = _make_operation(agents=[a1, a2], chain=[lat])
+        svc.data_svc.locate = AsyncMock(return_value=[op])
+
+        result = await svc.build_topology(['op-1'])
+
+        lat_edges = [e for e in result['edges'] if e['type'] == 'lateral_movement']
+        assert len(lat_edges) == 1
+        assert (lat_edges[0]['source'], lat_edges[0]['target']) == ('paw1', 'paw2')
+        # the step that caused the movement is present, with its real status
+        assert result['steps_by_host']['paw1'][0]['id'] == 'lat-1'
+        assert result['steps_by_host']['paw1'][0]['status'] == 0
+
+
+# ===========================================================================
+# build_topology — TYPE test: nothing shown that no real link produced
+# ===========================================================================
+class TestBuildTopologyEventsAreReal:
+    """What the map shows reflects what actually happened: no movement and no step
+    outcome appears unless a real link produced it.
+
+    The test finds its own subjects: for each operation shape it reads every edge,
+    every grouped step and every replay step from the output, then justifies each
+    against the links and agents the operations really hold (link ids, link status,
+    agent.origin_link_id) — never a hard-coded list of expected edges. Each shape is
+    built on its own, so an operation that ran no step is checked in isolation (that
+    is the only state in which a fabrication can appear).
+    """
+
+    @staticmethod
+    def _real_op():
+        # web01 runs a real step and a real lateral-movement step that spawns dc01;
+        # dc01 runs a step that failed; a cleanup link must never become a shown step.
+        web01 = _make_agent('web01p', 'web01', ips=['10.0.1.5'])
+        dc01 = _make_agent('dc01p', 'DC01', platform='windows', ips=['192.168.5.10'],
+                           unique='dc01p', origin_link_id='lat-1')
+        s_ok = _make_link('web01p', ability_name='whoami', link_id='s-ok', status=0)
+        lat1 = _make_link('web01p', ability_name='psexec', tactic='lateral-movement',
+                          technique_id='T1021.002', technique_name='SMB', link_id='lat-1', status=0)
+        s_fail = _make_link('dc01p', ability_name='bad', link_id='s-fail', status=1)
+        s_clean = _make_link('web01p', ability_name='rm', link_id='s-clean', cleanup=1)
+        return _make_operation(agents=[web01, dc01], chain=[s_ok, lat1, s_fail, s_clean], op_id='op-real')
+
+    @staticmethod
+    def _multi_hop_op():
+        web01 = _make_agent('web01paw', 'web01', ips=['10.0.1.5'])
+        proxy01 = _make_agent('proxy01paw', 'proxy01', ips=['10.0.1.10'], unique='proxy01paw',
+                              origin_link_id='lat-1')
+        dc01 = _make_agent('dc01paw', 'DC01', platform='windows', ips=['192.168.5.10'],
+                           unique='dc01paw', origin_link_id='lat-2')
+        db01 = _make_agent('db01paw', 'db01', ips=['192.168.10.50'], unique='db01paw',
+                           origin_link_id='lat-3')
+        step1 = _make_link('web01paw', link_id='step-1', status=0)
+        lat1 = _make_link('web01paw', tactic='lateral-movement', technique_id='T1021.002', link_id='lat-1')
+        lat2 = _make_link('proxy01paw', tactic='lateral-movement', technique_id='T1021.002', link_id='lat-2')
+        step2 = _make_link('dc01paw', link_id='step-2', status=1)
+        lat3 = _make_link('dc01paw', tactic='lateral-movement', technique_id='T1021.002', link_id='lat-3')
+        return _make_operation(agents=[web01, proxy01, dc01, db01],
+                               chain=[step1, lat1, lat2, step2, lat3], op_id='op-hop')
+
+    @staticmethod
+    def _idle_op():
+        # Two agents that ran no step at all: the only state in which the old code invented events.
+        z1 = _make_agent('z1p', 'host-a', ips=['10.9.9.1'], unique='z1p')
+        z2 = _make_agent('z2p', 'host-b', ips=['10.9.9.2'], unique='z2p')
+        return _make_operation(agents=[z1, z2], chain=[], op_id='op-idle')
+
+    def _scenarios(self):
+        # Each scenario is a list of operations passed to a single build_topology call.
+        return [[self._real_op()], [self._multi_hop_op()], [self._idle_op()]]
+
+    @pytest.mark.asyncio
+    async def test_every_edge_and_step_traces_to_a_real_link(self):
+        checked = 0
+        for ops in self._scenarios():
+            svc = _svc()
+            svc.data_svc.locate = AsyncMock(side_effect=[[op] for op in ops])
+            result = await svc.build_topology([op.id for op in ops])
+
+            # What really happened, read from the operation objects themselves.
+            real_links = {ln.id: ln for op in ops for ln in op.chain if not ln.cleanup}
+            agents = {a.paw: a for op in ops for a in op.agents}
+            paws_with_steps = {paw for paw, steps in result['steps_by_host'].items() if steps}
+
+            # Every grouped step and every replay step (the latter is what the play
+            # button animates as success/failure) is a real, non-cleanup link with its
+            # own status; a grouped step is also on its own agent.
+            for paw, steps in result['steps_by_host'].items():
+                for step in steps:
+                    _assert_real_step(step, real_links)
+                    assert real_links[step['id']].paw == paw
+                    checked += 1
+            for item in result['replay_sequence']:
+                _assert_real_step(item['step'], real_links)
+                checked += 1
+
+            # Every edge is backed by a real link that ran.
+            for edge in result['edges']:
+                if edge['type'] == 'lateral_movement':
+                    spawned = agents.get(edge['target'])
+                    assert spawned is not None, 'lateral edge to unknown agent %r' % (edge['target'],)
+                    origin = real_links.get(getattr(spawned, 'origin_link_id', None))
+                    assert origin is not None, \
+                        'lateral edge %s->%s is not backed by a link that ran' % (edge['source'], edge['target'])
+                    assert origin.paw == edge['source']
+                elif edge['type'] == 'initial_access':
+                    assert edge['source'] == 'c2'
+                    assert edge['target'] in paws_with_steps, \
+                        'C2 edge to %r which ran no step' % (edge['target'],)
+                else:
+                    raise AssertionError('unexpected edge type %r' % (edge['type'],))
+                checked += 1
+
+        # Floor: this battery exercises exactly this many edges+steps today.
+        # Lower only with a written reason (caldera-full-review, Intent, step 4).
+        assert checked >= 22, 'only %d subjects checked' % checked

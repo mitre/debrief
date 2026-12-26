@@ -54,7 +54,9 @@ MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
 MIN_LINE_CASES = 26
-MIN_LINES = 1370
+# Was 1370: build_topology no longer invents a C2 edge and a lateral edge for an
+# operation that ran no step, so the 'chain are all gone' case draws two fewer lines.
+MIN_LINES = 1368
 MIN_STAND_INS = 6
 MIN_VIEWS = 24
 MIN_VIEWS_WITH_AGENTS = 10

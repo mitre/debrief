@@ -35,9 +35,9 @@ from app.utility.base_world import BaseWorld
 
 PLUGIN = Path(__file__).resolve().parent.parent
 PDF, SECTIONS = '/plugin/debrief/pdf', '/plugin/debrief/sections'
-LOGO = 'logo.svg'
+LOGO = 'logo.png'
 # An address that takes a form in place of JSON
-FORMS = {'/plugin/debrief/logo': lambda: {'header-logo': b'<svg xmlns="http://www.w3.org/2000/svg"/>'}}
+FORMS = {'/plugin/debrief/logo': lambda: {'header-logo': (PLUGIN / 'static' / 'img' / 'caldera.png').read_bytes()}}
 TIME = re.compile(r'\d{4}[-_]\d\d[-_]\d\d([T_ ][\d:-]+Z?)?')
 # The least that the plugin takes for the ATT&CK data; the file that comes with it needs seconds for each start
 ATTACK = {'objects': [{'type': 'x-mitre-detection-strategy', 'id': 'one', 'name': 'one'}, {'type': 'x-mitre-analytic', 'id': 'two', 'name': 'two'}]}
@@ -46,17 +46,20 @@ from reportlab.platypus import Paragraph
 
 
 class DebriefReportSection:
-    id, display_name = 'notes', '{0}'
+    id, display_name = 'other', '{0}'
 
     async def generate_section_elements(self, styles, **kwargs):
         return [Paragraph('{0}', styles['Normal'])]
 """
+# What the section of the other plugin says, at first and after a change of its file
+TEXT, CHANGED = 'What we noted', 'Something else'
 
 # Sections that make no difference to the report of this test
 ADD_NOTHING = {'main-summary': 'the cover, in every report', 'attackpath-graph': 'a picture that the web page sends'}
 # Counted on the day this test was written; lower one only with a reason
 MIN_ADDRESSES = 9
-MIN_REQUESTS = 13
+MIN_REQUESTS = 16
+MIN_WITH_SECTIONS = 4  # the page, the list of sections, and the report with and without a logo
 MIN_SECTIONS = 9
 
 
@@ -77,7 +80,7 @@ def folder(needs_caldera, tmp_path, monkeypatch):
         if not (debrief / path.name).exists():
             (debrief / path.name).symlink_to(path)
     (debrief / 'uploads' / 'header-logos' / LOGO).write_bytes(FORMS['/plugin/debrief/logo']()['header-logo'])
-    (sections / 'notes.py').write_text(SECTION.format('Notes'))
+    (sections / 'notes.py').write_text(SECTION.format(TEXT))
     (tmp_path / 'attack.json').write_text(json.dumps(ATTACK))
     monkeypatch.setenv('ATTACK_V18_CACHE', str(tmp_path / 'attack.json'))
     monkeypatch.setattr(sys, 'path', [*sys.path, str(tmp_path)])
@@ -130,16 +133,17 @@ def server(folder, monkeypatch, aiohttp_client):
 
 
 def _requests(server, sections):
-    """Every way to ask the plugin something: each of its addresses, and for each kind of graph each address that takes one."""
+    """Every way to ask the plugin something: each of its addresses, for each kind of graph if it takes one, and with and without a logo if
+    it takes a body."""
     kinds = [name[len('build_'):-len('_d3')] for name in dir(sys.modules['plugins.debrief.app.debrief_svc'].DebriefService)
              if name.startswith('build_') and name.endswith('_d3')]
     for route in server.client.app.router.routes():
         path = route.resource.canonical
         if path.startswith('/plugin/debrief/') and route.method != 'HEAD':
-            for kind in kinds if path.endswith('/graph') else ['']:
-                method = 'GET' if route.method == '*' else route.method
+            method = 'GET' if route.method == '*' else route.method
+            for kind in kinds if path.endswith('/graph') else ['', LOGO] if method != 'GET' and path not in FORMS else ['']:
                 body = {} if method == 'GET' else dict(data=FORMS[path]) if path in FORMS else dict(
-                    json={'operations': ['one'], 'graphs': {}, 'report-sections': sections})
+                    json={'operations': ['one'], 'graphs': {}, 'report-sections': sections, 'header-logo': kind})
                 yield (method, path, kind), dict(body, params=dict(operations='one', type=kind))
 
 
@@ -189,25 +193,26 @@ async def test_every_answer_is_the_same_right_after_a_start_and_later(server):
     later = {request[0]: await _ask(running, request) for request in requests}
 
     assert len({path for _, path, _ in first}) >= MIN_ADDRESSES and len(first) >= MIN_REQUESTS
+    assert first['POST', PDF, LOGO] != first['POST', PDF, ''], 'the logo is not in the report'
     assert _different(later, first) == {}
 
 
 @pytest.mark.parametrize('change', ['on', 'off', 'reload'])
 async def test_every_answer_counts_a_plugin_that_was_changed(server, folder, change):
     """Everything was asked before the change, and each request is the first one after it. The answers are those of a start with the
-    plugins that are on now."""
+    plugins that are on now, and they hold the section of the other plugin as it is now, or nothing of it when that plugin is off."""
     sections, before = await _all_sections(server), []
     notes = folder / 'plugins' / 'notes' / 'app' / 'debrief-sections' / 'notes.py'
     number, answers = 0, {}
     while not number or number < len(before):
-        notes.write_text(SECTION.format('Notes'))
+        notes.write_text(SECTION.format(TEXT))
         running = await server(change != 'on')
         before = list(_requests(running, sections))
         for request in before:
             await _ask(running, request)
         running.other.enabled = change != 'off'
         if change == 'reload':
-            notes.write_text(SECTION.format('Other notes'))
+            notes.write_text(SECTION.format(CHANGED))
             _forget('notes')
         answers[before[number][0]] = await _ask(running, before[number])
         number += 1
@@ -216,7 +221,10 @@ async def test_every_answer_counts_a_plugin_that_was_changed(server, folder, cha
 
     assert len(answers) >= MIN_REQUESTS
     assert _different(answers, first) == {}
-    assert ('Other notes' in answers['POST', PDF, '']) == (change == 'reload')
+    with_text, with_change = ({name for name, answer in answers.items() if text in answer} for text in (TEXT, CHANGED))
+    now, gone = (with_change, with_text) if change == 'reload' else (with_text, with_change)
+    assert gone == set()
+    assert now == set() if change == 'off' else len(now) >= MIN_WITH_SECTIONS
 
 
 async def test_first_report_has_the_section_that_was_asked_for(server):

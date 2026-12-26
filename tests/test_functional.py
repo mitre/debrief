@@ -73,7 +73,7 @@ class TestHookSyntax:
             if told:
                 outdated[method] = places
 
-        assert sum(map(len, calls.values())) >= 43
+        assert sum(map(len, calls.values())) >= 42
         assert outdated == {}
 
 

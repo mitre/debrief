@@ -391,7 +391,8 @@ def views(gui, pages, monkeypatch):
             config_dict=application, get={}.get, post=AsyncMock(return_value={'header-logo': None}),
             rel_url=SimpleNamespace(query=dict(operations=operation.id, type='steps')),
             json=AsyncMock(return_value={'operations': [operation.id], 'graphs': {}, 'report-sections': sections}))
-        service.data_svc.locate.return_value = [operation]
+        held = dict(operations=[operation], plugins=[SimpleNamespace(name='debrief')])
+        service.data_svc.locate = AsyncMock(side_effect=lambda kind, match=None: held.get(kind, []))
         service.app_svc.find_op_with_link.return_value = operation
         for name in [name for name in dir(service) if name.startswith('build_')]:
             shown[name] = json.dumps(await getattr(service, name)([operation.id]), default=str)

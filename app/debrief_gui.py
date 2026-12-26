@@ -42,7 +42,6 @@ class DebriefGui(BaseWorld):
         self._suppress_logs('svglib')
         self.report_section_modules = dict()
         self.report_section_names = list()
-        self.loaded_report_sections = False
         self._a18 = None
 
         rl_settings.trustedHosts = BaseWorld.get_config(prop='reportlab_trusted_hosts', name='debrief') or None
@@ -137,6 +136,7 @@ class DebriefGui(BaseWorld):
                 date_part = datetime.now().strftime('%Y_%m_%d')
                 filename = f'{safe_op_name}_Debrief_{date_part}.pdf'
                 runtime_agents = self._get_runtime_agents(operations)
+                self._load_report_sections(await self.data_svc.locate('plugins', match=dict(enabled=True)))
                 pdf_bytes = await self._build_pdf(operations, runtime_agents, filename, data['report-sections'], header_logo_path)
                 self.log.info('Generated PDF')
                 return web.json_response(dict(filename=filename, pdf_bytes=pdf_bytes))
@@ -202,26 +202,27 @@ class DebriefGui(BaseWorld):
     _HIDDEN_SECTIONS = {'steps-graph', 'tactic-graph', 'technique-graph', 'fact-graph'}
 
     def _load_report_sections(self, plugins):
-        if not self.loaded_report_sections:
-            for plugin in plugins:
-                if plugin.name:
-                    report_sections_dir = os.path.relpath(
-                        os.path.join('plugins', plugin.name, 'app', 'debrief-sections'))
-                    if os.path.isdir(report_sections_dir):
-                        for filepath in glob.iglob(f'{report_sections_dir}/*.py'):
-                            module_name = filepath.replace('/', '.').replace('\\', '.').replace('.py', '')
-                            try:
-                                module = import_module(module_name)
-                                module_obj = module.DebriefReportSection()
-                                safe_id = re.sub('[^A-Za-z0-9-_:.]', '', re.sub(r'\s+', '-', module_obj.id))
-                                self.report_section_modules[safe_id] = module_obj
-                                if safe_id not in self._HIDDEN_SECTIONS:
-                                    self.report_section_names.append({'key': safe_id, 'name': module_obj.display_name})
-                            except Exception as e:
-                                self.log.error('Skipping debrief section %s due to error: %r', module_name, e)
-            self.log.debug('Finished loading debrief report sections.')
-            self.report_section_names.sort(key=lambda s: s['name'].lower())
-            self.loaded_report_sections = True
+        """Look for the sections of these plugins anew, because a plugin can be turned on, turned off or reloaded at any time."""
+        modules, names = dict(), list()
+        for plugin in plugins:
+            if plugin.name:
+                report_sections_dir = os.path.relpath(
+                    os.path.join('plugins', plugin.name, 'app', 'debrief-sections'))
+                if os.path.isdir(report_sections_dir):
+                    for filepath in glob.iglob(f'{report_sections_dir}/*.py'):
+                        module_name = filepath.replace('/', '.').replace('\\', '.').replace('.py', '')
+                        try:
+                            module = import_module(module_name)
+                            module_obj = module.DebriefReportSection()
+                            safe_id = re.sub('[^A-Za-z0-9-_:.]', '', re.sub(r'\s+', '-', module_obj.id))
+                            modules[safe_id] = module_obj
+                            if safe_id not in self._HIDDEN_SECTIONS:
+                                names.append({'key': safe_id, 'name': module_obj.display_name})
+                        except Exception as e:
+                            self.log.error('Skipping debrief section %s due to error: %r', module_name, e)
+        names.sort(key=lambda s: s['name'].lower())
+        self.report_section_modules, self.report_section_names = modules, names
+        self.log.debug('Finished loading debrief report sections.')
 
     def _get_runtime_agents(self, operations):
         """The agents that got a step, also those that are in the list of no operation any more."""

@@ -1,0 +1,231 @@
+"""An answer of the plugin depends on what the server holds now, and not on what somebody has asked before.
+
+A program can ask for anything right after a start or a reload, before a page was opened. And another plugin with sections for
+the report can be turned on, turned off or reloaded at any time. The tests find the addresses in the router and the kinds of
+graphs in the service, so a new one is covered without a change here.
+"""
+import importlib
+import json
+import os
+import re
+import sys
+
+from base64 import b64encode
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import aiohttp
+import aiohttp_jinja2
+import jinja2
+import pytest
+
+from aiohttp import web
+from reportlab import rl_config
+
+import plugins.debrief.hook
+
+from app.objects.c_ability import Ability
+from app.objects.c_agent import Agent
+from app.objects.c_operation import Operation
+from app.objects.secondclass.c_executor import Executor
+from app.objects.secondclass.c_link import Link
+from app.utility.base_world import BaseWorld
+
+PLUGIN = Path(__file__).resolve().parent.parent
+PDF, SECTIONS = '/plugin/debrief/pdf', '/plugin/debrief/sections'
+LOGO = 'logo.svg'
+# An address that takes a form in place of JSON
+FORMS = {'/plugin/debrief/logo': lambda: {'header-logo': b'<svg xmlns="http://www.w3.org/2000/svg"/>'}}
+TIME = re.compile(r'\d{4}[-_]\d\d[-_]\d\d([T_ ][\d:-]+Z?)?')
+# The least that the plugin takes for the ATT&CK data; the file that comes with it needs seconds for each start
+ATTACK = {'objects': [{'type': 'x-mitre-detection-strategy', 'id': 'one', 'name': 'one'}, {'type': 'x-mitre-analytic', 'id': 'two', 'name': 'two'}]}
+SECTION = """
+from reportlab.platypus import Paragraph
+
+
+class DebriefReportSection:
+    id, display_name = 'notes', '{0}'
+
+    async def generate_section_elements(self, styles, **kwargs):
+        return [Paragraph('{0}', styles['Normal'])]
+"""
+
+# Sections that make no difference to the report of this test
+ADD_NOTHING = {'main-summary': 'the cover, in every report', 'attackpath-graph': 'a picture that the web page sends'}
+# Counted on the day this test was written; lower one only with a reason
+MIN_ADDRESSES = 9
+MIN_REQUESTS = 13
+MIN_SECTIONS = 9
+
+
+def _forget(*names):
+    """Forget the imported code of these plugins, as a start and a reload do. Returns what was forgotten."""
+    package = re.compile(r'plugins\.(%s)(\.|$)' % '|'.join(names))
+    importlib.invalidate_caches()
+    return {name: sys.modules.pop(name) for name in list(sys.modules) if package.match(name)}
+
+
+@pytest.fixture
+def folder(needs_caldera, tmp_path, monkeypatch):
+    """A folder of Caldera with two plugins: this one, with folders of its own for what it writes, and one that has a section for the report."""
+    debrief, sections = tmp_path / 'plugins' / 'debrief', tmp_path / 'plugins' / 'notes' / 'app' / 'debrief-sections'
+    for new in (debrief / 'downloads', debrief / 'uploads' / 'header-logos', sections):
+        new.mkdir(parents=True)
+    for path in PLUGIN.iterdir():
+        if not (debrief / path.name).exists():
+            (debrief / path.name).symlink_to(path)
+    (debrief / 'uploads' / 'header-logos' / LOGO).write_bytes(FORMS['/plugin/debrief/logo']()['header-logo'])
+    (sections / 'notes.py').write_text(SECTION.format('Notes'))
+    (tmp_path / 'attack.json').write_text(json.dumps(ATTACK))
+    monkeypatch.setenv('ATTACK_V18_CACHE', str(tmp_path / 'attack.json'))
+    monkeypatch.setattr(sys, 'path', [*sys.path, str(tmp_path)])
+    monkeypatch.setattr(sys, 'dont_write_bytecode', True)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(plugins, 'debrief', plugins.debrief)  # puts the package of the other tests back at the end
+    before = _forget('debrief', 'notes')
+    yield tmp_path
+    _forget('debrief', 'notes')
+    vars(plugins).pop('notes', None)
+    sys.modules.update(before)
+
+
+@pytest.fixture
+def server(folder, monkeypatch, aiohttp_client):
+    """Starts Caldera's web server with this plugin and one operation, and with the other plugin on or off."""
+    from app.objects.c_plugin import Plugin  # not in tests/stubs, and the tests of this file need Caldera
+
+    for name, value in dict(invariant=1, pageCompression=0).items():  # so that the same report is the same text
+        monkeypatch.setattr(rl_config, name, value)
+    agent = Agent(paw='pawone', host='hostone', platform='linux')
+    operation = Operation(id='one', name='one', agents=[agent], access=BaseWorld.Access.RED)
+    link = Link(id='link-one', command=b64encode(b'whoami').decode(), paw=agent.paw, host=agent.host, status=0,
+                ability=Ability(ability_id='one', name='Owner', tactic='discovery', technique_id='T1033', technique_name='Owner'),
+                executor=Executor(name='sh', platform='linux'))
+    link.finish, link.output = '2026-01-01T08:00:00Z', True
+    operation.chain.append(link)
+    operation.start = agent.created = agent.last_seen = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    operation.finish = link.finish  # else an answer holds the minutes since the start
+    operation.report = AsyncMock(return_value={})  # Caldera writes it
+    operation.all_facts = operation.all_relationships = AsyncMock(return_value=[])
+
+    async def start(other_on):
+        this, other = (Plugin(name=name) for name in ('debrief', 'notes'))
+        this.enabled, other.enabled = True, other_on
+        held = dict(plugins=[this, other], operations=[operation])
+
+        async def locate(kind, match=None):
+            return [thing for thing in held.get(kind, []) if thing.match({k: v for k, v in (match or {}).items() if k != 'access'})]
+        app = web.Application()
+        aiohttp_jinja2.setup(app, loader=jinja2.FileSystemLoader(folder / 'plugins' / 'debrief' / 'templates'))
+        _forget('debrief', 'notes')
+        await importlib.import_module('plugins.debrief.hook').enable(dict(
+            data_svc=SimpleNamespace(locate=locate), knowledge_svc=AsyncMock(get_facts=AsyncMock(return_value=[])),
+            app_svc=SimpleNamespace(application=app, find_op_with_link=AsyncMock(return_value=operation)),
+            auth_svc=AsyncMock(get_permissions=AsyncMock(return_value=[BaseWorld.Access.RED])),
+            file_svc=SimpleNamespace(read_result_file=lambda _: b64encode(json.dumps(dict(stdout='somebody', stderr='', exit_code='0')).encode()))))
+        return SimpleNamespace(client=await aiohttp_client(app), other=other)
+    return start
+
+
+def _requests(server, sections):
+    """Every way to ask the plugin something: each of its addresses, and for each kind of graph each address that takes one."""
+    kinds = [name[len('build_'):-len('_d3')] for name in dir(sys.modules['plugins.debrief.app.debrief_svc'].DebriefService)
+             if name.startswith('build_') and name.endswith('_d3')]
+    for route in server.client.app.router.routes():
+        path = route.resource.canonical
+        if path.startswith('/plugin/debrief/') and route.method != 'HEAD':
+            for kind in kinds if path.endswith('/graph') else ['']:
+                method = 'GET' if route.method == '*' else route.method
+                body = {} if method == 'GET' else dict(data=FORMS[path]) if path in FORMS else dict(
+                    json={'operations': ['one'], 'graphs': {}, 'report-sections': sections})
+                yield (method, path, kind), dict(body, params=dict(operations='one', type=kind))
+
+
+async def _ask(server, request):
+    (method, path, _), options = request
+    data = options.get('data')
+    if data:
+        form = aiohttp.FormData()
+        for name, content in data().items():
+            form.add_field(name, content, filename=LOGO)
+        options = dict(options, data=form)
+    answer = await server.client.request(method, path, **options)
+    assert answer.status == 200, (path, await answer.text())
+    return TIME.sub('', await answer.text())
+
+
+async def _all_sections(start):
+    """The sections that the report can have when both plugins are on."""
+    answer = await (await (await start(True)).client.get(SECTIONS)).json()
+    return [section['key'] for section in answer['report_sections']]
+
+
+async def _first_answers(start, other_on, sections):
+    """The answer to each request when it is the first one after a start."""
+    answers = {}
+    for number, _ in enumerate(list(_requests(await start(other_on), sections))):
+        server = await start(other_on)
+        request = list(_requests(server, sections))[number]
+        answers[request[0]] = await _ask(server, request)
+    return answers
+
+
+def _different(answers, first):
+    """By request: the first place where the answer is another one, of both."""
+    places = {name: len(os.path.commonprefix([answer, first[name]])) for name, answer in answers.items() if answer != first[name]}
+    return {name: (answers[name][max(place - 60, 0):place + 60], first[name][max(place - 60, 0):place + 60]) for name, place in places.items()}
+
+
+async def test_every_answer_is_the_same_right_after_a_start_and_later(server):
+    sections = await _all_sections(server)
+    first = await _first_answers(server, False, sections)
+    running = await server(False)
+    requests = list(_requests(running, sections))
+    for request in requests:
+        await _ask(running, request)
+
+    later = {request[0]: await _ask(running, request) for request in requests}
+
+    assert len({path for _, path, _ in first}) >= MIN_ADDRESSES and len(first) >= MIN_REQUESTS
+    assert _different(later, first) == {}
+
+
+@pytest.mark.parametrize('change', ['on', 'off', 'reload'])
+async def test_every_answer_counts_a_plugin_that_was_changed(server, folder, change):
+    """Everything was asked before the change, and each request is the first one after it. The answers are those of a start with the
+    plugins that are on now."""
+    sections, before = await _all_sections(server), []
+    notes = folder / 'plugins' / 'notes' / 'app' / 'debrief-sections' / 'notes.py'
+    number, answers = 0, {}
+    while not number or number < len(before):
+        notes.write_text(SECTION.format('Notes'))
+        running = await server(change != 'on')
+        before = list(_requests(running, sections))
+        for request in before:
+            await _ask(running, request)
+        running.other.enabled = change != 'off'
+        if change == 'reload':
+            notes.write_text(SECTION.format('Other notes'))
+            _forget('notes')
+        answers[before[number][0]] = await _ask(running, before[number])
+        number += 1
+
+    first = await _first_answers(server, change != 'off', sections)
+
+    assert len(answers) >= MIN_REQUESTS
+    assert _different(answers, first) == {}
+    assert ('Other notes' in answers['POST', PDF, '']) == (change == 'reload')
+
+
+async def test_first_report_has_the_section_that_was_asked_for(server):
+    """The report is the first thing that is asked for after a start, once with each section alone."""
+    sections, reports = await _all_sections(server), {}
+    for section in (None, *sections):
+        running = await server(True)
+        request = next(request for request in _requests(running, [section] if section else []) if request[0][1] == PDF)
+        reports[section] = await _ask(running, request)
+
+    assert len(sections) >= MIN_SECTIONS
+    assert {section for section in sections if reports[section] == reports[None]} == set(ADD_NOTHING)

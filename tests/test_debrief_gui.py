@@ -184,7 +184,6 @@ class TestGetRuntimeAgents:
             gui.uploads_dir = '/tmp/uploads'
             gui.report_section_modules = {}
             gui.report_section_names = []
-            gui.loaded_report_sections = False
             gui._a18 = None
         return gui
 

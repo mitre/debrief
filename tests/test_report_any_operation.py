@@ -19,8 +19,11 @@ from io import BytesIO
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import aiohttp_jinja2
+import jinja2
 import pytest
 
+from aiohttp import web
 from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
@@ -38,6 +41,7 @@ from app.utility.base_world import BaseWorld
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(debrief_gui.__file__), '..', '..', '..'))
 SECTION_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'app', 'debrief-sections')
+TEMPLATE_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'templates')
 
 STAND_IN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects')
 MADE_ANEW, MISSING = '<made anew>', '<missing>'
@@ -52,13 +56,12 @@ MIN_GRAPH_TEXTS = 30
 MIN_LINE_CASES = 26
 MIN_LINES = 1370
 MIN_STAND_INS = 6
-MIN_VIEWS = 23
+MIN_VIEWS = 24
 MIN_VIEWS_WITH_AGENTS = 10
 MIN_LISTS_OF_STEPS = 2
 MIN_PAGES = 2
-MIN_MAY_BE_MISSING = 4
+MIN_WAYS_TO_HOLD_NOTHING = 7
 NEVER_LEFT_OUT = {'source': 'Caldera takes no relationship without it'}
-ANSWERS_WITHOUT_AGENTS = {'splash': 'the page itself, it asks for the rest later'}
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
 
 # Longer than a page in the widest column of any table
@@ -310,9 +313,16 @@ def _may_be_missing(operation):
     return [name for name, value in vars(Operation(name='new')).items() if value is None and getattr(operation, name, None)]
 
 
+def _ways_to_hold_nothing(operation):
+    """By name: a change that empties a list of the operation, or takes away what an operation may be without."""
+    ways = {f'{name} are all gone': (lambda op, name=name: getattr(op, name).clear()) for name in _lists(operation)}
+    ways.update({f'{name} is None': (lambda op, name=name: setattr(op, name, None)) for name in _may_be_missing(operation)})
+    return ways
+
+
 def _ways_to_lose_something(operation):
-    """By name: a change that empties a list of the operation, takes one object out of it, leaves out what an object says of
-    another, or takes away what an operation may be without."""
+    """By name: each way to hold nothing, and each change that takes one object out of a list or leaves out what an object
+    says of another."""
     def take_out(name, number):
         return lambda op: getattr(op, name).pop(number)
 
@@ -321,8 +331,7 @@ def _ways_to_lose_something(operation):
 
     objects = [(name, number, obj) for name in _lists(operation) for number, obj in enumerate(getattr(operation, name))]
     ids = [agent.paw for agent in operation.agents] + [link.id for link in operation.chain]
-    ways = {f'{name} are all gone': (lambda op, name=name: getattr(op, name).clear()) for name in _lists(operation)}
-    ways.update({f'{name} is None': (lambda op, name=name: setattr(op, name, None)) for name in _may_be_missing(operation)})
+    ways = _ways_to_hold_nothing(operation)
     for name, number, obj in objects:
         ways[f'{name} {number} is gone'] = take_out(name, number)
         for field, value in vars(obj).items():
@@ -367,10 +376,11 @@ async def test_every_line_of_a_graph_joins_two_nodes_of_it(gui, linked_operation
 
 @pytest.fixture
 def views(gui, pages, monkeypatch):
-    """Builds everything that shows an operation, each graph, each section of the report and each answer that the web page
-    gets, and returns the texts by name. The answer that holds the report is the text of its pages."""
+    """Builds everything that shows an operation, each graph, each section of the report and each answer of the plugin,
+    its page too, and returns the texts by name. The answer that holds the report is the text of its pages."""
     answers = [name for name in vars(type(gui)) if not name.startswith('_') and callable(getattr(gui, name))]
-    assert set(ANSWERS_WITHOUT_AGENTS) <= set(answers)
+    application = web.Application()
+    aiohttp_jinja2.setup(application, loader=jinja2.FileSystemLoader(TEMPLATE_DIR))
     monkeypatch.setattr(gui, '_save_svgs', lambda _: None)
     monkeypatch.setattr(gui, '_clean_downloads', lambda: None)
 
@@ -378,7 +388,8 @@ def views(gui, pages, monkeypatch):
         service, shown = gui.debrief_svc, {}
         sections = [s['key'] for s in gui.report_section_names]
         request = SimpleNamespace(
-            rel_url=SimpleNamespace(query=dict(operations=operation.id, type='steps')), post=AsyncMock(return_value={'header-logo': None}),
+            config_dict=application, get={}.get, post=AsyncMock(return_value={'header-logo': None}),
+            rel_url=SimpleNamespace(query=dict(operations=operation.id, type='steps')),
             json=AsyncMock(return_value={'operations': [operation.id], 'graphs': {}, 'report-sections': sections}))
         service.data_svc.locate.return_value = [operation]
         service.app_svc.find_op_with_link.return_value = operation
@@ -388,7 +399,7 @@ def views(gui, pages, monkeypatch):
             pages.clear()
             await _build(gui, operation, [section])
             shown[section] = ''.join(page.text for page in pages)
-        for name in set(answers) - set(ANSWERS_WITHOUT_AGENTS):
+        for name in answers:
             pages.clear()
             answer = await getattr(gui, name)(request)
             assert answer.status == 200, name
@@ -446,24 +457,27 @@ async def test_every_view_shows_an_agent_that_is_not_in_the_list_any_more(views,
     assert other_team == unknown
 
 
-async def test_every_view_is_built_without_what_an_operation_may_be_without(views, two_agents):
-    """Without a fact source, a planner or an objective, each view is built and shows the agents as before."""
+async def test_every_view_is_built_when_an_operation_holds_nothing(views, two_agents):
+    """Each view is built when a list of the operation is empty, or when it has no fact source, planner or objective. As long as
+    the lists are filled, each view also shows the agents as before."""
     told = [text for agent in two_agents.agents for text in (agent.paw, agent.host)]
-    whole, names, failures = _found(await views(two_agents), told), _may_be_missing(two_agents), {}
+    whole, ways, failures = _found(await views(two_agents), told), _ways_to_hold_nothing(two_agents), {}
+    held, lists = dict(vars(two_agents)), {name: list(getattr(two_agents, name)) for name in _lists(two_agents)}
 
-    for name in names:
-        held = getattr(two_agents, name)
-        setattr(two_agents, name, None)
+    for way, lose in ways.items():
+        lose(two_agents)
         try:
             shown = _found(await views(two_agents), told)
-            bad = [view for view in whole if shown[view] != whole[view]]
+            bad = [view for view in whole if shown[view] != whole[view]] if set(lists) <= set(_lists(two_agents)) else []
         except Exception as e:
             bad = repr(e)
         if bad:
-            failures[name] = str(bad)[:200]
-        setattr(two_agents, name, held)
+            failures[way] = str(bad)[:200]
+        vars(two_agents).update(held)
+        for name, items in lists.items():
+            held[name][:] = items
 
-    assert len(names) >= MIN_MAY_BE_MISSING
+    assert len(ways) >= MIN_WAYS_TO_HOLD_NOTHING
     assert failures == {}
 
 

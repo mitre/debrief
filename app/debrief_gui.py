@@ -63,10 +63,10 @@ class DebriefGui(BaseWorld):
         """The JSON of a request that has to hold these fields, each a list or an object (dict) of texts. Null stands for an empty one.
         Raises 400 with the names of those that are missing or something else."""
         data = await request.json()
-        wrong = [f'{name} ({kind.__name__})' for name, kind in fields.items()
+        wrong = [f'{name} ({"list" if kind is list else "object"} of texts)' for name, kind in fields.items()
                  if not isinstance(data, dict) or name not in data or not self._holds_texts(data[name], kind)]
         if wrong:
-            text = json.dumps({'error': f'The request has to hold texts as: {", ".join(wrong)}'})
+            text = json.dumps({'error': f'Missing or of another kind: {", ".join(wrong)}'})
             raise web.HTTPBadRequest(text=text, content_type='application/json')
         return {**data, **{name: data[name] or kind() for name, kind in fields.items()}}
 

@@ -118,10 +118,12 @@ async def test_a_wrong_body_is_refused_and_leaves_nothing(caldera):
     answers = []
     for route, body in bodies:
         async with caldera.client.post(PLACE + route, headers=caldera.keys[RED], data=body) as answer:
-            answers.append((route, body, answer.status, bool((await answer.json()).get('error'))))
+            answers.append((route, body, answer.status, await answer.json()))
 
     assert {route for route, _ in bodies} == {address.removeprefix(PLACE) for method, address in _routes() if method == 'POST'} - {'graph'}
-    assert [answer for answer in answers if answer[2:] != (400, True)] == []
+    assert [answer for answer in answers if answer[2] != 400 or not answer[3]['error']] == []
+    # Caldera adds details when it cannot read the JSON, and also when a route fails in a way that nobody expected
+    assert [answer for answer in answers if 'details' in answer[3] and (answer[0] == 'logo' or answer[1] not in ('', '{'))] == []
     assert _written() == []
 
 

@@ -122,8 +122,8 @@ class DebriefGui(BaseWorld):
         data = dict(await request.json())
         svg_data = data['graphs']
         header_logo_filename = data.get('header-logo')
-        self._save_svgs(svg_data)
         try:
+            self._save_svgs(svg_data)
             if data['operations']:
                 header_logo_path = None
                 if header_logo_filename:

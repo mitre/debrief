@@ -7,7 +7,7 @@ from plugins.debrief.attack_mapper import CACHE_PATH
 
 name = 'Debrief'
 description = 'Operation debrief functionality'
-address = '/plugin/debrief/gui'
+address = None
 access = BaseWorld.Access.RED
 # What Caldera can do with this plugin while the server runs
 live = ('on', 'off', 'reload')
@@ -22,7 +22,6 @@ async def enable(services):
     # Static routes
     app.router.add_static('/debrief', 'plugins/debrief/static/', append_version=True)
     app.router.add_static('/logodebrief', 'plugins/debrief/uploads/header-logos/', append_version=True)
-    app.router.add_route('GET', '/plugin/debrief/gui', debrief_gui.splash)
     app.router.add_route('POST', '/plugin/debrief/report', debrief_gui.report)
     app.router.add_route('*', '/plugin/debrief/graph', debrief_gui.graph)
     app.router.add_route('POST', '/plugin/debrief/pdf', debrief_gui.download_pdf)

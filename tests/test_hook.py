@@ -23,7 +23,8 @@ class TestHookMetadata:
         assert hook.description == 'Operation debrief functionality'
 
     def test_address(self):
-        assert hook.address == '/plugin/debrief/gui'
+        # Caldera shows gui/views/debrief.vue; the plugin has no older page of its own
+        assert hook.address is None
 
     def test_access(self):
         # Access should be RED

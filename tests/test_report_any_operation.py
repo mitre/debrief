@@ -19,11 +19,8 @@ from io import BytesIO
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import aiohttp_jinja2
-import jinja2
 import pytest
 
-from aiohttp import web
 from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
@@ -41,7 +38,6 @@ from app.utility.base_world import BaseWorld
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(debrief_gui.__file__), '..', '..', '..'))
 SECTION_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'app', 'debrief-sections')
-TEMPLATE_DIR = os.path.join(ROOT, 'plugins', 'debrief', 'templates')
 
 STAND_IN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stubs', 'app', 'objects')
 MADE_ANEW, MISSING = '<made anew>', '<missing>'
@@ -58,10 +54,10 @@ MIN_LINE_CASES = 26
 # operation that ran no step, so the 'chain are all gone' case draws two fewer lines.
 MIN_LINES = 1368
 MIN_STAND_INS = 6
-MIN_VIEWS = 24
+MIN_VIEWS = 23
 MIN_VIEWS_WITH_AGENTS = 10
 MIN_LISTS_OF_STEPS = 2
-MIN_PAGES = 2
+MIN_PAGES = 1
 MIN_WAYS_TO_HOLD_NOTHING = 7
 NEVER_LEFT_OUT = {'source': 'Caldera takes no relationship without it'}
 SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a picture that the web page sends'}
@@ -379,10 +375,8 @@ async def test_every_line_of_a_graph_joins_two_nodes_of_it(gui, linked_operation
 @pytest.fixture
 def views(gui, pages, monkeypatch):
     """Builds everything that shows an operation, each graph, each section of the report and each answer of the plugin,
-    its page too, and returns the texts by name. The answer that holds the report is the text of its pages."""
+    and returns the texts by name. The answer that holds the report is the text of its pages."""
     answers = [name for name in vars(type(gui)) if not name.startswith('_') and callable(getattr(gui, name))]
-    application = web.Application()
-    aiohttp_jinja2.setup(application, loader=jinja2.FileSystemLoader(TEMPLATE_DIR))
     monkeypatch.setattr(gui, '_save_svgs', lambda _: None)
     monkeypatch.setattr(gui, '_clean_downloads', lambda: None)
 
@@ -390,7 +384,7 @@ def views(gui, pages, monkeypatch):
         service, shown = gui.debrief_svc, {}
         sections = [s['key'] for s in gui.report_section_names]
         request = SimpleNamespace(
-            config_dict=application, get={}.get, post=AsyncMock(return_value={'header-logo': None}),
+            post=AsyncMock(return_value={'header-logo': None}),
             rel_url=SimpleNamespace(query=dict(operations=operation.id, type='steps')),
             json=AsyncMock(return_value={'operations': [operation.id], 'graphs': {}, 'report-sections': sections}))
         held = dict(operations=[operation], plugins=[SimpleNamespace(name='debrief')])
@@ -525,9 +519,8 @@ LOAD_OPERATION = """
 const [script, answer] = process.argv.slice(1).map((file) => require('fs').readFileSync(file, 'utf8'));
 global.toast = (text) => { throw new Error(text); };
 global.updateReportGraph = () => {};
-global.apiV2 = async () => JSON.parse(answer);
 const page = new Function(script)();
-Object.assign(page, { selectedOperationId: 'operation', selectedOperationIds: ['operation'],
+Object.assign(page, { selectedOperationId: 'operation',
   $api: { post: async () => ({ data: JSON.parse(answer) }), get: () => new Promise(() => {}) } });
 page.loadOperation();
 setTimeout(() => console.log(JSON.stringify({ agents: page.agents, steps: page.steps,
@@ -538,17 +531,13 @@ setTimeout(() => console.log(JSON.stringify({ agents: page.agents, steps: page.s
 def _pages_that_load_an_operation():
     """The script of each page that asks for the report, as the body of a function that returns the page."""
     for path in (os.path.join(folder, name) for folder, _, names in os.walk(os.path.join(ROOT, 'plugins', 'debrief')) for name in names):
-        if os.path.splitext(path)[1] not in ('.vue', '.html'):
+        if os.path.splitext(path)[1] != '.vue':
             continue
         with open(path, encoding='utf-8') as f:
             scripts = [script for script in re.findall(r'<script>(.*?)</script>', f.read(), re.DOTALL) if '/plugin/debrief/report' in script]
         for script in scripts:
-            script = re.sub(r'{{.*?}}', '[]', re.sub(r'^import .*$', '', script, flags=re.MULTILINE))
-            if 'export default' in script:
-                yield path, script.replace('export default', 'const page =') + '\nreturn { ...page.data(), ...page.methods };'
-            else:
-                function = re.search(r'^function (\w+)', script, re.MULTILINE)[1]
-                yield path, f'{script}\nreturn {function}();'
+            script = re.sub(r'^import .*$', '', script, flags=re.MULTILINE)
+            yield path, script.replace('export default', 'const page =') + '\nreturn { ...page.data(), ...page.methods };'
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='needs node')

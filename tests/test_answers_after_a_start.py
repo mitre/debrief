@@ -19,8 +19,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import aiohttp
-import aiohttp_jinja2
-import jinja2
 import pytest
 
 from aiohttp import web
@@ -61,9 +59,9 @@ NAME, NEW_NAME, NEW_LOGO = 'Exercise', 'Renamed', 'another.png'
 # Sections that make no difference to the report of this test
 ADD_NOTHING = {'main-summary': 'the cover, in every report', 'attackpath-graph': 'a picture that the web page sends'}
 # Counted on the day this test was written; lower one only with a reason
-MIN_ADDRESSES = 9
-MIN_REQUESTS = 16
-MIN_WITH_SECTIONS = 4  # the page, the list of sections, and the report with and without a logo
+MIN_ADDRESSES = 8
+MIN_REQUESTS = 15
+MIN_WITH_SECTIONS = 3  # the list of sections, and the report with and without a logo
 MIN_WITH_NAME = 8  # the report with and without a logo, its data and four kinds of graphs
 MIN_WITH_LOGO = 1  # the list of logos
 MIN_SECTIONS = 9
@@ -127,7 +125,6 @@ def server(folder, monkeypatch, aiohttp_client):
         async def locate(kind, match=None):
             return [thing for thing in held.get(kind, []) if thing.match({k: v for k, v in (match or {}).items() if k != 'access'})]
         app = web.Application()
-        aiohttp_jinja2.setup(app, loader=jinja2.FileSystemLoader(folder / 'plugins' / 'debrief' / 'templates'))
         _forget('debrief', 'notes')
         await importlib.import_module('plugins.debrief.hook').enable(dict(
             data_svc=SimpleNamespace(locate=locate), knowledge_svc=AsyncMock(get_facts=AsyncMock(return_value=[])),

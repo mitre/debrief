@@ -5,7 +5,6 @@ import os
 import re
 
 from aiohttp import web
-from aiohttp_jinja2 import template
 from datetime import datetime
 from importlib import import_module
 from io import BytesIO
@@ -54,21 +53,6 @@ class DebriefGui(BaseWorld):
         requested = [o for o in request.rel_url.query.get('operations', '').split(',') if o]
         allowed = {str(o.id) for o in await self.data_svc.locate('operations', match=await self._get_access(request))}
         return [o for o in requested if o in allowed]
-
-    @template('debrief.html')
-    async def splash(self, request):
-        operations = [o.display for o in
-                      await self.data_svc.locate('operations', match=await self._get_access(request))]
-        uploaded_logos_dir = os.path.relpath(os.path.join(self.uploads_dir, 'header-logos'))
-        header_logos = [filename for filename in os.listdir(uploaded_logos_dir) if os.path.isfile(
-            os.path.relpath(os.path.join(uploaded_logos_dir, filename))
-        ) and not filename.startswith('.')]
-        try:
-            plugins = await self.data_svc.locate('plugins', match=dict(enabled=True))
-            self._load_report_sections(plugins)
-        except Exception as e:
-            self.log.exception(e)
-        return dict(operations=operations, header_logos=header_logos, report_sections=self.report_section_names)
 
     async def report_sections(self, request):
         try:

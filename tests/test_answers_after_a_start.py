@@ -1,9 +1,11 @@
 """An answer of the plugin depends on what the server holds now, and not on what somebody has asked before.
 
-A program can ask for anything right after a start or a reload, before a page was opened. And another plugin with sections for
-the report can be turned on, turned off or reloaded at any time. The tests find the addresses in the router and the kinds of
-graphs in the service, so a new one is covered without a change here.
+A program can ask for anything right after a start or a reload, before a page was opened. And at any time another plugin with
+sections for the report can be turned on, turned off or reloaded, an operation can get another name, and somebody can upload a
+logo. The tests find the addresses in the router and the kinds of graphs in the service, so a new one is covered without a
+change here.
 """
+import copy
 import importlib
 import json
 import os
@@ -53,6 +55,8 @@ class DebriefReportSection:
 """
 # What the section of the other plugin says, at first and after a change of its file
 TEXT, CHANGED = 'What we noted', 'Something else'
+# The name of the operation and of a logo, at first and after somebody changed the operation and uploaded another logo
+NAME, NEW_NAME, NEW_LOGO = 'Exercise', 'Renamed', 'another.png'
 
 # Sections that make no difference to the report of this test
 ADD_NOTHING = {'main-summary': 'the cover, in every report', 'attackpath-graph': 'a picture that the web page sends'}
@@ -60,6 +64,8 @@ ADD_NOTHING = {'main-summary': 'the cover, in every report', 'attackpath-graph':
 MIN_ADDRESSES = 9
 MIN_REQUESTS = 16
 MIN_WITH_SECTIONS = 4  # the page, the list of sections, and the report with and without a logo
+MIN_WITH_NAME = 8  # the report with and without a logo, its data and four kinds of graphs
+MIN_WITH_LOGO = 1  # the list of logos
 MIN_SECTIONS = 9
 
 
@@ -102,7 +108,7 @@ def server(folder, monkeypatch, aiohttp_client):
     for name, value in dict(invariant=1, pageCompression=0).items():  # so that the same report is the same text
         monkeypatch.setattr(rl_config, name, value)
     agent = Agent(paw='pawone', host='hostone', platform='linux')
-    operation = Operation(id='one', name='one', agents=[agent], access=BaseWorld.Access.RED)
+    operation = Operation(id='one', name=NAME, agents=[agent], access=BaseWorld.Access.RED)
     link = Link(id='link-one', command=b64encode(b'whoami').decode(), paw=agent.paw, host=agent.host, status=0,
                 ability=Ability(ability_id='one', name='Owner', tactic='discovery', technique_id='T1033', technique_name='Owner'),
                 executor=Executor(name='sh', platform='linux'))
@@ -128,7 +134,7 @@ def server(folder, monkeypatch, aiohttp_client):
             app_svc=SimpleNamespace(application=app, find_op_with_link=AsyncMock(return_value=operation)),
             auth_svc=AsyncMock(get_permissions=AsyncMock(return_value=[BaseWorld.Access.RED])),
             file_svc=SimpleNamespace(read_result_file=lambda _: b64encode(json.dumps(dict(stdout='somebody', stderr='', exit_code='0')).encode()))))
-        return SimpleNamespace(client=await aiohttp_client(app), other=other)
+        return SimpleNamespace(client=await aiohttp_client(app), other=other, held=held)
     return start
 
 
@@ -147,13 +153,13 @@ def _requests(server, sections):
                 yield (method, path, kind), dict(body, params=dict(operations='one', type=kind))
 
 
-async def _ask(server, request):
+async def _ask(server, request, filename=LOGO):
     (method, path, _), options = request
     data = options.get('data')
     if data:
         form = aiohttp.FormData()
         for name, content in data().items():
-            form.add_field(name, content, filename=LOGO)
+            form.add_field(name, content, filename=filename)
         options = dict(options, data=form)
     answer = await server.client.request(method, path, **options)
     assert answer.status == 200, (path, await answer.text())
@@ -225,6 +231,39 @@ async def test_every_answer_counts_a_plugin_that_was_changed(server, folder, cha
     now, gone = (with_change, with_text) if change == 'reload' else (with_text, with_change)
     assert gone == set()
     assert now == set() if change == 'off' else len(now) >= MIN_WITH_SECTIONS
+
+
+async def _rename_the_operation(server):
+    [operation] = server.held['operations']
+    server.held['operations'] = [copy.copy(operation)]  # another object, so that one that the plugin has kept is found
+    server.held['operations'][0].name = NEW_NAME
+
+
+async def _upload_a_logo(server):
+    for path, data in FORMS.items():
+        await _ask(server, (('POST', path, ''), dict(data=data)), NEW_LOGO)
+
+
+@pytest.mark.parametrize('change, text, least', [(_rename_the_operation, NEW_NAME, MIN_WITH_NAME), (_upload_a_logo, NEW_LOGO, MIN_WITH_LOGO)],
+                         ids=['operation', 'logo'])
+async def test_every_answer_counts_what_somebody_changed(server, folder, change, text, least):
+    """Each request is the first one after the change, once when everything was asked before the change and once when nothing was."""
+    sections, answers = await _all_sections(server), {True: {}, False: {}}
+    for asked_before, found in answers.items():
+        number, requests = 0, []
+        while not number or number < len(requests):
+            (folder / 'plugins' / 'debrief' / 'uploads' / 'header-logos' / NEW_LOGO).unlink(missing_ok=True)
+            running = await server(False)
+            requests = list(_requests(running, sections))
+            for request in requests if asked_before else []:
+                assert text not in await _ask(running, request)
+            await change(running)
+            found[requests[number][0]] = await _ask(running, requests[number])
+            number += 1
+
+    assert len(answers[True]) >= MIN_REQUESTS
+    assert _different(answers[True], answers[False]) == {}
+    assert len([name for name, answer in answers[True].items() if text in answer]) >= least
 
 
 async def test_first_report_has_the_section_that_was_asked_for(server):

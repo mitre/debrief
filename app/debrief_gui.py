@@ -1,5 +1,6 @@
 import base64
 import glob
+import json
 import logging
 import os
 import re
@@ -54,6 +55,21 @@ class DebriefGui(BaseWorld):
         allowed = {str(o.id) for o in await self.data_svc.locate('operations', match=await self._get_access(request))}
         return [o for o in requested if o in allowed]
 
+    @staticmethod
+    def _holds_texts(value, kind):
+        return value is None or isinstance(value, kind) and all(isinstance(text, str) for text in (value.values() if kind is dict else value))
+
+    async def _read(self, request, **fields):
+        """The JSON of a request that has to hold these fields, each a list or an object (dict) of texts. Null stands for an empty one.
+        Raises 400 with the names of those that are missing or something else."""
+        data = await request.json()
+        wrong = [f'{name} ({kind.__name__})' for name, kind in fields.items()
+                 if not isinstance(data, dict) or name not in data or not self._holds_texts(data[name], kind)]
+        if wrong:
+            text = json.dumps({'error': f'The request has to hold texts as: {", ".join(wrong)}'})
+            raise web.HTTPBadRequest(text=text, content_type='application/json')
+        return {**data, **{name: data[name] or kind() for name, kind in fields.items()}}
+
     async def report_sections(self, request):
         try:
             plugins = await self.data_svc.locate('plugins', match=dict(enabled=True))
@@ -65,9 +81,9 @@ class DebriefGui(BaseWorld):
         return web.json_response(dict(report_sections=report_sections))
 
     async def report(self, request):
-        data = dict(await request.json())
+        data = await self._read(request, operations=list)
         operations = [o for o in await self.data_svc.locate('operations', match=await self._get_access(request))
-                      if str(o.id) in data.get('operations')]
+                      if str(o.id) in data['operations']]
         op_displays = [o.display for o in operations]
         ttps = DebriefService.generate_ttps(operations)
         agents = [agent.display for agent in agents_of(operations).values()]
@@ -103,7 +119,7 @@ class DebriefGui(BaseWorld):
             return web.json_response({'error': 'internal error'}, status=500)
 
     async def download_pdf(self, request):
-        data = dict(await request.json())
+        data = await self._read(request, **{'operations': list, 'graphs': dict, 'report-sections': list})
         svg_data = data['graphs']
         header_logo_filename = data.get('header-logo')
         try:
@@ -114,7 +130,7 @@ class DebriefGui(BaseWorld):
                     header_logo_path = os.path.relpath(os.path.join(self.uploads_dir, 'header-logos', header_logo_filename))
                 access = await self._get_access(request)
                 operations = [o for o in await self.data_svc.locate('operations', match=access)
-                              if str(o.id) in data.get('operations', [])]
+                              if str(o.id) in data['operations']]
                 op_name = operations[0].name if operations else 'Operation'
                 safe_op_name = re.sub(r'[^A-Za-z0-9_-]+', '-', op_name)
                 date_part = datetime.now().strftime('%Y_%m_%d')
@@ -132,11 +148,11 @@ class DebriefGui(BaseWorld):
             self._clean_downloads()
 
     async def download_json(self, request):
-        data = dict(await request.json())
+        data = await self._read(request, operations=list)
         if data['operations']:
             operations = [await o.report(file_svc=self.file_svc, data_svc=self.data_svc, output=True) for o in
                           await self.data_svc.locate('operations', match=await self._get_access(request))
-                          if str(o.id) in data.get('operations')]
+                          if str(o.id) in data['operations']]
             filename = 'debrief_' + datetime.today().strftime('%Y-%m-%d_%H-%M-%S')
             return web.json_response(dict(filename=filename, json_bytes=operations))
         return web.json_response('No operations selected')
@@ -153,24 +169,23 @@ class DebriefGui(BaseWorld):
 
     async def upload_logo(self, request):
         data = await request.post()
-        logo_file_info = data['header-logo']
-        if logo_file_info:
-            logo_file = logo_file_info.file
-            content = logo_file.read()
-            if len(content) > self._MAX_LOGO_SIZE:
-                return web.json_response({'error': 'File too large (max 5 MB)'}, status=400)
-            sanitized_filename = self._sanitize_filename(logo_file_info.filename)
-            if not sanitized_filename:
-                return web.json_response({'error': 'Invalid filename'}, status=400)
-            _, ext = os.path.splitext(sanitized_filename)
-            if ext.lower() not in self._ALLOWED_LOGO_EXTENSIONS:
-                return web.json_response({'error': f'File type not allowed: {ext}'}, status=400)
-            try:
-                self._save_uploaded_image(sanitized_filename, content)
-            except Exception:
-                return web.json_response({'error': 'Error saving file'}, status=500)
-            return web.json_response({'filename': sanitized_filename})
-        return web.json_response('No header logo file provided.')
+        logo_file_info = data.get('header-logo')
+        if not isinstance(logo_file_info, web.FileField):
+            return web.json_response({'error': 'No header logo file provided'}, status=400)
+        content = logo_file_info.file.read()
+        if len(content) > self._MAX_LOGO_SIZE:
+            return web.json_response({'error': 'File too large (max 5 MB)'}, status=400)
+        sanitized_filename = self._sanitize_filename(logo_file_info.filename)
+        if not sanitized_filename:
+            return web.json_response({'error': 'Invalid filename'}, status=400)
+        _, ext = os.path.splitext(sanitized_filename)
+        if ext.lower() not in self._ALLOWED_LOGO_EXTENSIONS:
+            return web.json_response({'error': f'File type not allowed: {ext}'}, status=400)
+        try:
+            self._save_uploaded_image(sanitized_filename, content)
+        except Exception:
+            return web.json_response({'error': 'Error saving file'}, status=500)
+        return web.json_response({'filename': sanitized_filename})
 
     def _save_uploaded_image(self, filename, content):
         upload_dir = os.path.realpath(os.path.join(self.uploads_dir, 'header-logos'))

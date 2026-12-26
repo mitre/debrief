@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from aiohttp import web
 from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
@@ -379,12 +380,13 @@ def views(gui, pages, monkeypatch):
     answers = [name for name in vars(type(gui)) if not name.startswith('_') and callable(getattr(gui, name))]
     monkeypatch.setattr(gui, '_save_svgs', lambda _: None)
     monkeypatch.setattr(gui, '_clean_downloads', lambda: None)
+    monkeypatch.setattr(gui, '_save_uploaded_image', lambda *_: None)
 
     async def build(operation):
         service, shown = gui.debrief_svc, {}
         sections = [s['key'] for s in gui.report_section_names]
         request = SimpleNamespace(
-            post=AsyncMock(return_value={'header-logo': None}),
+            post=AsyncMock(return_value={'header-logo': web.FileField('header-logo', 'logo.png', BytesIO(), 'image/png', {})}),
             rel_url=SimpleNamespace(query=dict(operations=operation.id, type='steps')),
             json=AsyncMock(return_value={'operations': [operation.id], 'graphs': {}, 'report-sections': sections}))
         held = dict(operations=[operation], plugins=[SimpleNamespace(name='debrief')])

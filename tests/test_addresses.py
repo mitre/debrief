@@ -3,6 +3,7 @@
 The tests find the addresses that are served in the router of Caldera and those that are asked in the files of the plugin, so a new one is
 covered without a change here.
 """
+import json
 import re
 
 from pathlib import Path
@@ -96,6 +97,41 @@ async def test_nothing_answers_where_the_routes_were_before(caldera):
 
     assert {route: status for route, status in answers.items() if status != 404} == {}
     assert _written() == []
+
+
+def _wrong_bodies():
+    """Each kind of JSON that no route expects as a whole, and the JSON that the page sends with one of its fields left out or of another kind."""
+    right = {'operations': ['one'], 'graphs': {}, 'report-sections': ['steps-table']}
+    fields = {'report': ['operations'], 'json': ['operations'], 'pdf': right}
+    for route, needed in fields.items():
+        yield from ((route, body) for body in ('', '{', '[]', '{}', '5', 'null', '"one"'))
+        for field in needed:
+            yield route, json.dumps({name: value for name, value in right.items() if name != field})
+            yield from ((route, json.dumps({**right, field: value})) for value in (5, 'one', [5], [None], {'one': 5}, True))
+    yield from (('logo', body) for body in ('', '{}', {}, {'other': LOGO}, {'header-logo': LOGO}, {'header-logo': ''}))
+
+
+async def test_a_wrong_body_is_refused_and_leaves_nothing(caldera):
+    await caldera.run('one', b'root', RED)
+    bodies = list(_wrong_bodies())
+
+    answers = []
+    for route, body in bodies:
+        async with caldera.client.post(PLACE + route, headers=caldera.keys[RED], data=body) as answer:
+            answers.append((route, body, answer.status, bool((await answer.json()).get('error'))))
+
+    assert {route for route, _ in bodies} == {address.removeprefix(PLACE) for method, address in _routes() if method == 'POST'} - {'graph'}
+    assert [answer for answer in answers if answer[2:] != (400, True)] == []
+    assert _written() == []
+
+
+async def test_null_stands_for_an_empty_list(caldera):
+    """As before: a program that leaves the choice of sections open gets the summary."""
+    await caldera.run('one', b'root', RED)
+
+    async with caldera.client.post(PLACE + 'pdf', headers=caldera.keys[RED],
+                                   json={'operations': ['one'], 'graphs': None, 'report-sections': None}) as answer:
+        assert answer.status == 200 and 'one' in (await answer.json())['filename']
 
 
 def _asked():

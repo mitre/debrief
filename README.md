@@ -29,6 +29,9 @@ tactics & techniques with ATT&CK v18 detection strategy mapping, and step output
 - **Network Topology Canvas** — Horizontal subnet columns with OS-specific host icons, pivot indicators, and discovered host visualization
 - **Operation Replay** — Progressive reveal of hosts and network paths as the operation unfolds, with beacon callback animation
 - **Slide-out Host Detail** — Click any host to see steps executed, facts collected, and gathered intel
+- **Several Operations** — Add more operations to the selected one: the map, the tabs, the PDF report and the JSON file hold all of them
+- **Steps and Facts** — Every step with its command and output, every fact with its value, who found it and what it leads to
+- **Order of the Tactics** — The tactics and techniques of an operation one after the other, as its steps ran
 - **PDF Report Generation** — Export campaign analytics including topology, statistics, agents, TTPs, and detection strategies
 - **ATT&CK v18 Detection Mapping** — Maps operation techniques to MITRE ATT&CK v18 detection strategies and analytics
 - **Dark Theme UI** — Styled tables and cards matching Caldera's purple theme

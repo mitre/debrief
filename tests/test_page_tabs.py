@@ -159,3 +159,19 @@ async def test_the_facts_say_what_the_graph_said(mock_services, make_operation, 
         ['host.user.password', 'x', ['paw'], [], 'one name'],
         ['host.user.name', 'svc-web', [], [], 'two name'],
     ]
+
+
+@needs_node
+def test_the_order_of_the_tactics_is_the_order_of_the_steps():
+    """A tactic that comes twice stands there twice. Steps of the cleanup do not count, and each operation has an order of its own."""
+    def step(number, tactic, technique, **more):
+        return _step(number, 'one', ability=dict(name='step', tactic=tactic, technique_name=technique), **more)
+
+    chain = [step(1, 'discovery', 'a'), step(2, 'discovery', 'b'), step(3, 'discovery', 'a'), step(4, 'collection', 'c'), step(5, 'impact', 'd', cleanup=1),
+             step(6, 'collection', 'e'), step(7, 'discovery', 'a')]
+    assert _run([_operation('one', chain), _operation('two', [])], """
+      page.selectedOperationId = 'one';
+      page.addOperation({ target: { value: 'two' } });
+      await wait();
+      return page.tacticOrders.map(({ id, order }) => [id, order.map(({ tactic, techniques }) => [tactic, [...techniques]])]);
+    """) == [['one', [['discovery', ['a', 'b']], ['collection', ['c', 'e']], ['discovery', ['a']]]], ['two', []]]

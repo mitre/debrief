@@ -490,6 +490,30 @@ div.d3-tooltip {
     filter: invert(1);
 }
 
+/* The tactics one after the other */
+.debrief-order {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    list-style: none;
+}
+
+.debrief-order li {
+    max-width: min(100%, var(--size-col));
+    padding: 0.25rem 0.75rem;
+    background: #1a1a2e;
+    border-left: 0.25rem solid #8b45c6;
+    border-radius: 0.25rem;
+}
+
+.debrief-order-tactic {
+    color: #fff;
+    font-weight: 600;
+    text-transform: capitalize;
+    overflow-wrap: anywhere;
+}
+
 /* TTP Cards Grid */
 .debrief-ttp-grid {
     display: grid;
@@ -1855,6 +1879,18 @@ export default {
             return this.operations.filter(({ id }) => !this.shownOperationIds().includes(id));
         },
 
+        // For each operation its tactics in the order of the steps, each time with the techniques
+        tacticOrders() {
+            return this.stats.map(({ id, name, chain }) => {
+                const order = [];
+                chain.filter(({ cleanup }) => !cleanup).forEach(({ ability }) => {
+                    if (order.at(-1)?.tactic !== ability.tactic) order.push({ tactic: ability.tactic, techniques: new Set() });
+                    order.at(-1).techniques.add(ability.technique_name);
+                });
+                return { id, name, order };
+            });
+        },
+
         topoOperationName() {
             return [...this.operations.filter(({ id }) => id === this.selectedOperationId), ...this.otherOperations].map(({ name }) => name).join(', ');
         },
@@ -2168,6 +2204,12 @@ div
 
     //- TTPs — TACTICS & TECHNIQUES
     div(v-show="activeTab === 'tactics'")
+      .mb-3(v-for="{ id, name, order } in tacticOrders", v-show="order.length", :key="id")
+        .debrief-ttp-label {{ stats.length > 1 ? `Order of the steps in ${name}` : 'Order of the steps' }}
+        ol.debrief-order
+          li(v-for="({ tactic, techniques }, place) in order", :key="place")
+            .debrief-order-tactic {{ place + 1 }}. {{ tactic }}
+            .debrief-ttp-item(v-for="technique in techniques", :key="technique") {{ technique }}
       .has-text-centered.py-4(v-if="!tacticsAndTechniques || Object.keys(tacticsAndTechniques).length === 0")
         p.has-text-grey No TTPs data available for this operation
         p.is-size-7.has-text-grey.mt-1 TTPs are populated when abilities are executed during an operation

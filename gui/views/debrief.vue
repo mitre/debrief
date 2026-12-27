@@ -734,7 +734,10 @@ export default {
 
         readOperations() {
             const failure = "Error getting operations";
+            const asked = this._operationsAsked = (this._operationsAsked ?? 0) + 1;
             this.$api.get('/api/v2/operations').then((operations) => {
+                if (asked < this._operationsShown) return; // a late answer to an earlier question
+                this._operationsShown = asked;
                 this.operations = operations.data;
                 this.saidFailures.delete(failure);
             }).catch((error) => this.sayOnce(failure, error));

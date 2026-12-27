@@ -98,6 +98,23 @@ def test_page_starts_again_when_the_server_answers():
 
 
 @needs_node
+@pytest.mark.parametrize('order', [[0, 1], [1, 0]], ids=['in order', 'the older one last'])
+def test_the_list_of_operations_never_goes_back_to_an_older_answer(order):
+    """A slow server may answer the question of now before the one of five seconds ago."""
+    assert _run("""
+      const page = make(() => false), open = hold(page);
+      page.open();
+      running.forEach((run) => run());
+      const both = open.filter(([question]) => question.startsWith('%s '));
+      for (const number of %s) {
+        both[number][1]({ data: [{ id: ['older', 'newer'][number] }] });
+        await wait();
+      }
+      return [both.length, page.operations];
+    """ % (OPERATIONS, json.dumps(order))) == [2, [{'id': 'newer'}]]
+
+
+@needs_node
 def test_page_asks_no_more_after_it_was_left():
     assert _run("""
       const page = make(() => false);

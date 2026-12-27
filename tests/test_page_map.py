@@ -21,7 +21,7 @@ globalThis.getComputedStyle = () => ({ fontFamily: 'sans-serif' });
 const page = new Function(script)();
 const map = { ...page.data(), ...page.methods, ...more, topoData: JSON.parse(process.argv[2]) };
 for (const [name, get] of Object.entries(page.computed)) Object.defineProperty(map, name, { get });
-new (async () => {}).constructor('map', process.argv[5])(map).then((result) => console.log(JSON.stringify(result)));
+new (async () => {}).constructor('map', 'page', process.argv[5])(map, page).then((result) => console.log(JSON.stringify(result)));
 """
 DRAWN = 'return { networks: map.topoSubnets, hosts: map.topoHosts, width: map.topoSvgWidth, height: map.topoSvgHeight };'
 
@@ -129,6 +129,43 @@ def test_a_chosen_host_is_in_sight_beside_its_panel(running, found, networks):
       return [cut, chosen.size];
     """ % json.dumps(sorted(actions)))
     assert cut == [[], 1 + (running + found) * (networks - 1)]
+
+
+@needs_node
+def test_a_chosen_host_stays_in_sight_when_the_map_gets_less_room():
+    """The window or the menu can change the room of the map while the panel about a host is open. Without a chosen host the map stays where it is, and
+    after the page was left nothing looks at it."""
+    running, networks = 5, 4
+    result = _run(_map(running, 0, networks, LONG), """
+      let resize, watched;
+      globalThis.ResizeObserver = class { constructor(run) { resize = run; } observe(box) { watched = box; } disconnect() { watched = null; } };
+      const box = { querySelector: () => ({ getBoundingClientRect: () => ({ width: map.topoSvgWidth }) }) };
+      map.$refs = { topoMainCanvas: box };
+      map.$nextTick = async () => {};
+      page.mounted.call(map);
+      const isWatched = watched === box, cut = [];
+      const shrink = async () => {
+        Object.assign(box, { clientWidth: 420, clientHeight: 200 });
+        resize();
+        await new Promise((done) => setTimeout(done));
+      };
+      for (const host of map.topoHosts) {
+        Object.assign(box, { clientWidth: 900, clientHeight: 300, scrollLeft: 0, scrollTop: 0 });
+        map.topoSelectHost(host);
+        await new Promise((done) => setTimeout(done));
+        await shrink();
+        const isIn = host.left >= box.scrollLeft && host.left + host.width <= box.scrollLeft + box.clientWidth
+          && host.y - host.radius >= box.scrollTop && host.y + host.radius + 40 <= box.scrollTop + box.clientHeight;
+        if (!isIn) cut.push(host.id);
+      }
+      map.topoSelectedHost = null;
+      Object.assign(box, { scrollLeft: 7, scrollTop: 7 });
+      await shrink();
+      globalThis.clearInterval = () => {};
+      page.beforeUnmount.call(map);
+      return [isWatched, map.topoHosts.length, cut, box.scrollLeft, box.scrollTop, watched];
+    """)
+    assert result == [True, 1 + running * (networks - 1), [], 7, 7, None]
 
 
 @needs_node

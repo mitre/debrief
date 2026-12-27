@@ -45,6 +45,7 @@ Object.assign(globalThis, {
     createElement: element, createTextNode: (text) => text, getElementById: nothing, querySelector: nothing, querySelectorAll: () => [], head: element(), body: element(),
   },
   window: { location: {}, addEventListener: nothing, removeEventListener: nothing },
+  ResizeObserver: class { observe() {} disconnect() {} },
   localStorage: { getItem: () => JSON.stringify({ selectedCert: 'one' }), setItem: nothing }, // what the page of the training keeps in the browser
 });
 console.error = nothing;

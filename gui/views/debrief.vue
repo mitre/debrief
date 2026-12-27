@@ -710,7 +710,13 @@ export default {
     useDialog({ get value() { return page.$refs.reportWindow; } }, () => this.showReportModal, () => { this.showReportModal = false; });
     this.initPage();
   },
+  mounted() {
+    // The panel, the menu or the window takes room from the map: the chosen host stays in sight
+    this._mapWatcher = new ResizeObserver(() => this.topoSelectedHost && this.topoShow(this.topoSelectedHost.id));
+    this._mapWatcher.observe(this.$refs.topoMainCanvas);
+  },
   beforeUnmount() {
+    this._mapWatcher?.disconnect();
     clearInterval(this._refreshTimer);
   },
   watch: {

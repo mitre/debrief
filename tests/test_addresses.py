@@ -7,10 +7,12 @@ import json
 import re
 
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
 
+from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
 from app.utility.base_service import BaseService
@@ -89,6 +91,15 @@ async def test_no_route_answers_without_a_login(caldera, headers):
     await caldera.run('one', b'root', RED)
 
     assert {route: status for route in _routes() if (status := (await _ask(caldera, *route, headers, ['one']))[0]) != 401} == {}
+    assert _written() == []
+
+
+async def test_every_route_asks_for_the_permission_itself(caldera, monkeypatch):
+    """Caldera asks for a login in front of the plugin. The plugin also asks whether this login may use it, and does not answer when not."""
+    monkeypatch.setattr(BaseService.get_service('auth_svc'), 'check_permissions', AsyncMock(side_effect=web.HTTPForbidden))
+    await caldera.run('one', b'root', RED)
+
+    assert {route: status for route in _routes() if (status := (await _ask(caldera, *route, caldera.keys[RED], ['one']))[0]) != 403} == {}
     assert _written() == []
 
 

@@ -516,6 +516,7 @@ div.d3-tooltip {
 <script>
 import { toast } from "bulma-toast";
 import { b64DecodeUnicode } from "@/utils/utils";
+import { useDialog } from "@/utils/dialog";
 export default {
   inject: ["$api"],
   data() {
@@ -582,6 +583,9 @@ export default {
     };
   },
   created() {
+    const page = this;
+    useDialog({ get value() { return page.$refs.commandWindow; } }, () => this.showCommandModal, () => { this.showCommandModal = false; });
+    useDialog({ get value() { return page.$refs.reportWindow; } }, () => this.showReportModal, () => { this.showReportModal = false; });
     this.initPage();
   },
   beforeUnmount() {
@@ -2030,17 +2034,17 @@ div
 
   .modal(v-bind:class="{ 'is-active': showCommandModal }")
     .modal-background(@click="showCommandModal = false")
-    .modal-card
+    .modal-card(ref="commandWindow" role="dialog" aria-modal="true" :aria-label="`Step: ${commandAbilityName}`")
       header.modal-card-head
         p.modal-card-title {{ `Step: ${commandAbilityName}` }}
       section.modal-card-body
         p Command
         pre {{ command }}
         p {{ `Standard Output${commandOutput.stdout ? '' : ': Nothing to show'}` }}
-        template(v-if="commandOutput != '' && commandOutput.stdout !== ''")
+        template(v-if="commandOutput && commandOutput.stdout")
           pre.has-text-left.white-space-pre-line {{ commandOutput.stdout }}
         p {{ `Standard Error${commandOutput.stderr ? '' : ': Nothing to show'}` }}
-        template(v-if="commandOutput != '' && commandOutput.stderr !== ''")
+        template(v-if="commandOutput && commandOutput.stderr")
           pre.has-text-left.white-space-pre-line.has-text-danger {{ commandOutput.stderr }}
       footer.modal-card-foot
         nav.level
@@ -2051,20 +2055,20 @@ div
 
   .modal(v-bind:class="{ 'is-active': showReportModal }")
     .modal-background(@click="showReportModal = false")
-    .modal-card
+    .modal-card(ref="reportWindow" role="dialog" aria-modal="true" aria-label="Download Report as PDF")
       header.modal-card-head
         p.modal-card-title Download Report as PDF
       section.modal-card-body.content.mb-0
         h5 Report Header Logo
         p.help Select a logo to appear in the top right corner of each page.
-        form
+        form(@submit.prevent)
           label.checkbox
             input(type="checkbox", v-model="useCustomLogo", @change="useCustomLogoChange")
             | Use custom logo
         .mt-3
         .columns(v-show="useCustomLogo")
           .column.is-6.m-0
-            form
+            form(@submit.prevent)
               .field
                 label.label Select a logo
                 .control
@@ -2119,27 +2123,5 @@ div
           .level-right
             .level-item
               button.button.is-small.is-primary(@click="downloadPDF") Download
-
-  .modal(v-bind:class="{ 'is-active': showCommandModal }")
-    .modal-background(@click="showCommandModal = false")
-    .modal-card
-      header.modal-card-head
-        p.modal-card-title {{ `Step: ${commandAbilityName}` }}
-      section.modal-card-body
-        p Command
-        pre {{ command }}
-        p {{ `Standard Output${commandOutput.stdout ? '' : ': Nothing to show'}` }}
-        template(v-if="commandOutput && commandOutput.stdout")
-          pre.has-text-left.white-space-pre-line {{ commandOutput.stdout }}
-        p {{ `Standard Error${commandOutput.stderr ? '' : ': Nothing to show'}` }}
-        template(v-if="commandOutput && commandOutput.stderr")
-          pre.has-text-left.white-space-pre-line.has-text-danger {{ commandOutput.stderr }}
-
-      footer.modal-card-foot
-        nav.level
-          .level-left
-          .level-right
-            .level-item
-              button.button.is-small(@click="showCommandModal = false") Close
 </template>
 

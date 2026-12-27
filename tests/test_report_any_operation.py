@@ -54,6 +54,7 @@ MIN_LINE_CASES = 26
 # Was 1370: build_topology no longer invents a C2 edge and a lateral edge for an
 # operation that ran no step, so the 'chain are all gone' case draws two fewer lines.
 MIN_LINES = 1368
+MIN_LINES_DRAWN_ONCE = 1
 MIN_STAND_INS = 6
 MIN_VIEWS = 23
 MIN_VIEWS_WITH_AGENTS = 10
@@ -371,6 +372,24 @@ async def test_every_line_of_a_graph_joins_two_nodes_of_it(gui, linked_operation
     assert len(ways) >= MIN_LINE_CASES
     assert lines >= MIN_LINES
     assert failures == {}
+
+
+async def test_every_graph_draws_a_line_once(gui, linked_operation):
+    """An operation can hold the same relationship twice, for example when a user adds one that a step found."""
+    service, twice, lines = gui.debrief_svc, {}, 0
+    builders = [name for name in dir(service) if name.startswith('build_') and name.endswith('_d3')]
+    operation = linked_operation('doubled')
+    operation.relationships *= 2
+    service.data_svc.locate.return_value = [operation]
+    service.app_svc.find_op_with_link.side_effect = {link.id: operation for link in operation.chain}.get
+    for builder in builders:
+        links = (await getattr(service, builder)([operation.id]))['links']
+        lines += len(links)
+        twice[builder] = [link for number, link in enumerate(links) if link in links[:number]]
+
+    assert len(builders) >= MIN_GRAPHS
+    assert lines >= MIN_LINES_DRAWN_ONCE
+    assert not any(twice.values()), twice
 
 
 @pytest.fixture

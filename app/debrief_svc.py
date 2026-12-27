@@ -136,7 +136,10 @@ class DebriefService(BaseService):
             self._link_nontargeted_facts(op_nodes, op_links, op_id)
 
             graph_output['nodes'].extend([n for n in op_nodes if n not in graph_output['nodes']])
-            graph_output['links'].extend([lnk for lnk in op_links if lnk not in graph_output['links']])
+            # an operation may hold a relationship twice, once from a step and once from a user
+            for d3_link in op_links:
+                if d3_link not in graph_output['links']:
+                    graph_output['links'].append(d3_link)
 
         return graph_output
 

@@ -22,7 +22,7 @@ globalThis.window = { addEventListener: nothing, removeEventListener: nothing };
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ setAttribute: nothing, click: nothing, remove: nothing }), body: { appendChild: nothing } };
 URL.createObjectURL = nothing;
 globalThis.b64DecodeUnicode = (text) => text;
-globalThis.updateReportGraph = nothing;
+globalThis.updateReportGraph = globalThis.useDialog = nothing;
 console.error = nothing;
 const DATA = { report_sections: [{ key: 'agents' }], logos: ['a.png'], operations: [], agents: [], ttps: {}, link: { command: 'x' }, result: '{}', filename: 'x' };
 const make = (refuses) => {

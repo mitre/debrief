@@ -869,8 +869,6 @@ export default {
                       position: "bottom-right",
                     });
                 });
-
-                updateReportGraph(ids);
             }).catch((error) => {
                 toast({
                   message:

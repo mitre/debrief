@@ -19,7 +19,6 @@ PAGE = os.path.join(PLUGIN, 'gui', 'views', 'debrief.vue')
 RUN = """
 const script = /<script>(.*?)<\\/script>/s.exec(require('fs').readFileSync(process.argv[1], 'utf8'))[1].replace(/^import .*$/gm, '').replace('export default', 'return');
 globalThis.toast = ({ message }) => { throw new Error(message); };
-globalThis.updateReportGraph = () => {};
 globalThis.b64DecodeUnicode = (text) => text;
 const operations = JSON.parse(process.argv[2]), asked = [];
 const chosen = (ids) => operations.filter(({ id }) => ids.includes(id));

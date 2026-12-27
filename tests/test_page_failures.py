@@ -24,7 +24,7 @@ const element = () => ({ setAttribute: nothing, click: nothing, remove: nothing 
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [], createElement: element, body: { appendChild: nothing } };
 URL.createObjectURL = nothing;
 globalThis.b64DecodeUnicode = (text) => text;
-globalThis.updateReportGraph = globalThis.useDialog = nothing;
+globalThis.useDialog = nothing;
 console.error = nothing;
 const DATA = {
   report_sections: [{ key: 'agents' }, { key: 'statistics' }], logos: ['a.png'], operations: [], agents: [], ttps: {}, link: { command: 'x' }, result: '{}', filename: 'x',

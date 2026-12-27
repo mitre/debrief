@@ -520,7 +520,6 @@ async def test_every_view_is_built_wherever_the_step_is_that_started_an_agent(ne
 LOAD_OPERATION = """
 const [script, answer] = process.argv.slice(1).map((file) => require('fs').readFileSync(file, 'utf8'));
 global.toast = (text) => { throw new Error(text); };
-global.updateReportGraph = () => {};
 const page = new Function(script)();
 Object.assign(page, { selectedOperationId: 'operation',
   $api: { post: async () => ({ data: JSON.parse(answer) }), get: () => new Promise(() => {}) } });

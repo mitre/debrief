@@ -26,10 +26,14 @@ LOGO = 'logo.png'
 # Files in which nothing asks the server. The other tests notice a wrong address by themselves, but those for a browser are run by hand.
 NOT_ASKING = {'docs', 'downloads', 'uploads', 'tests', 'node_modules'}
 ASKING = {'tests/e2e'}
-KINDS = {'.py', '.vue', '.js', '.html', '.css'}
-# An address in quotes, after the call that tells how it is asked, if there is one: `$api.post(`, `apiV2('POST', ` or `fetch(`. The tests for a
-# browser put `**` for the server in front of it. One letter is no address, but the end of a pattern like /"/g.
-ADDRESS = re.compile(r"""(?:\$api\.(\w+)\(\s*|\w+\(\s*['"]([A-Z]+)['"],\s*|\b(fetch)\(\s*)?(?:['"`]|url\()(?:\*\*)?((?:/[A-Za-z]{2}|plugin/|api/)[^'"`\s)]*)""")
+KINDS = {'.py', '.vue', '.js', '.html', '.css', '.md'}
+# What a program asks of Caldera, wherever it stands: also behind the name of a server, `http://localhost:8888/api/`. Behind a `#` the page finds it.
+ASKED_FIRST = r'(?=/(?:api|plugins?|file)/)'
+SERVER = rf"""(?:https?:)?//[^/\s'"`]+{ASKED_FIRST}"""
+# An address in quotes, after the call that tells how it is asked, if there is one: `$api.post(`, `apiV2('POST', ` or `fetch(`. The page fills in
+# the server (`*`), and the tests for a browser put `**` for it. One letter is no address, but the end of a pattern like /"/g.
+ADDRESS = re.compile(rf"""(?:\$api\.(\w+)\(\s*|\w+\(\s*['"]([A-Z]+)['"],\s*|\b(fetch)\(\s*)?(?:(?:['"`]|url\()(?:\*{{0,2}}|{SERVER})"""
+                     rf"""|{SERVER}|(?<![A-Za-z_.#-]){ASKED_FIRST})((?:/[A-Za-z]{{2}}|plugin/|api/)[^'"`\s)]*)""")
 FILLED_IN = re.compile(r'\$\{[^{}]*\}')  # by the page, so it can be anything
 # Counted on the day this test was written; lower one only with a reason
 MIN_ROUTES = 9
@@ -137,7 +141,8 @@ async def test_null_stands_for_an_empty_list(caldera):
 
 
 def _asked():
-    """(file, method, address) of each address in the plugin's code, on its page and in its tests for a browser. No method: the file does not tell."""
+    """(file, method, address) of each address in the plugin's code and texts, on its page and in its tests for a browser. No method: the file does
+    not tell."""
     for path in PLUGIN.rglob('*'):
         file = path.relative_to(PLUGIN)
         if path.suffix in KINDS and (file.parts[0] not in NOT_ASKING or '/'.join(file.parts[:2]) in ASKING):

@@ -57,6 +57,7 @@ def test_a_window_works_with_the_keyboard(page):
             assert attributes.get('aria-label') or attributes.get(':aria-label')
             assert [call.count(condition) for call in dialogs if re.search(rf'\b{attributes["ref"]}\b', call)] == [2], 'one call asks whether it is open and closes it'
     assert len(dialogs) == windows
+    assert not windows or re.search(r'^import {[^}]*\buseDialog\b[^}]*} from "@/utils/dialog"', code, re.MULTILINE)
 
 
 @each_page
@@ -74,6 +75,16 @@ def test_everything_that_takes_a_click_can_be_reached_with_the_keyboard(page):
         if (attributes.get('role'), attributes.get('tabindex'), *presses) != ('button', '0', attributes['@click'], attributes['@click']):
             missed.append(attributes['@click'])
     assert missed == MOUSE_ONLY
+
+
+@each_page
+def test_a_button_holds_nothing_else_to_press(page):
+    """One press would then do two things, or only the part in the middle would do something."""
+    _, tags = _read(page)
+    for place, (depth, tag, *_) in enumerate(tags):
+        if tag == 'button':
+            inside = itertools.takewhile(lambda entry: entry[0] > depth, tags[place + 1:])
+            assert [name for _, name, *_ in inside if name in (*KEYBOARD, 'a', 'label')] == []
 
 
 @each_page

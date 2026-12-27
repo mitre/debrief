@@ -169,9 +169,52 @@ def test_the_last_choice_counts():
       }
       return [make(() => false).parts, changed, late];
     """)
-    others = {'readOperations', 'readSections', 'readLogos', 'uploadLogo', 'downloadPDF', 'downloadJSON'}  # they show nothing that somebody has chosen before
-    assert set(parts) == {'loadOperation', 'showCommand'} | others
+    others = {'readOperations', 'readSections', 'readLogos', 'downloadPDF', 'downloadJSON'}  # they show nothing that somebody has chosen before
+    # uploadLogo also fills the list of the logos, see test_a_late_upload_keeps_the_logo_chosen_since
+    assert set(parts) == {'loadOperation', 'showCommand', 'uploadLogo'} | others
     assert (changed, late) == ([], 3)
+
+
+@needs_node
+def test_a_late_upload_keeps_the_logo_chosen_since():
+    """Somebody uploads a logo, and before the answer comes takes another one or none. Finds the controls of the page that choose the logo, or
+    whether there is one, and does what each of them does at a change. The list has the uploaded logo all the same."""
+    with open(PAGE, encoding='utf-8') as f:
+        controls = [dict(re.findall(r'([@\w-]+)="([^"]*)"', attributes)) for attributes in re.findall(r'(?:select|input)\(((?:[^()"]|"[^"]*")*)\)', f.read())]
+    changes = {control['v-model']: control.get('@change', '') for control in controls if 'logo' in control.get('v-model', '').lower()}
+    assert changes.keys() == {'logoFilename', 'useCustomLogo'}
+
+    assert _run("""
+      const changes = %s, results = {};
+      const upload = (page, name) => page.uploadLogo({ target: { files: [new File([], name)] } });
+      // As Vue does it: the page has the value first, then it runs the code, or calls the method that the code names
+      const change = (page, name, value) => {
+        page[name] = value;
+        const result = new Function('page', `with (page) { return (${changes[name] || null}); }`)(page);
+        if (typeof result === 'function') result();
+      };
+      const choices = {
+        nothing: () => {},
+        'another upload': (page) => upload(page, 'second'),
+        'a logo of the list': (page) => change(page, 'logoFilename', 'other.png'),
+        'no logo': (page) => change(page, 'useCustomLogo', false),
+      };
+      for (const [name, choose] of Object.entries(choices)) {
+        const page = make(() => false), open = hold(page);
+        Object.assign(page, { useCustomLogo: true, logos: ['other.png'] });
+        upload(page, 'first');
+        choose(page);
+        const answers = open.map(([, give], number) => () => give({ data: { filename: `${number}.png` } }));
+        for (const answer of answers.reverse()) { answer(); await wait(); }
+        results[name] = [page.logoFilename, [...page.logos].sort()];
+      }
+      return results;
+    """ % json.dumps(changes)) == {
+        'nothing': ['0.png', ['0.png', 'other.png']],
+        'another upload': ['1.png', ['0.png', '1.png', 'other.png']],
+        'a logo of the list': ['other.png', ['0.png', 'other.png']],
+        'no logo': ['', ['0.png', 'other.png']],
+    }
 
 
 @needs_node

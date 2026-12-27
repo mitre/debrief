@@ -547,6 +547,7 @@ export default {
         hasSections: false,
         useCustomLogo: false,
         logoFilename: '',
+        logoUpload: null,
         logos: [],
         hasLogos: false,
         saidFailures: new Set(),
@@ -830,11 +831,12 @@ export default {
             if (el.target.files.length === 0) return;
 
             let formData = new FormData()
-            formData.append('header-logo', el.target.files[0])
+            const file = this.logoUpload = el.target.files[0];
+            formData.append('header-logo', file)
             this.$api.post('/api/v2/plugins/debrief/logo', formData, false).then((data) => {
                 data = data.data;
                 this.logos.push(data.filename);
-                this.logoFilename = data.filename;
+                if (file === this.logoUpload) this.logoFilename = data.filename; // else somebody has chosen another one since
             }).catch((error) => {
                 console.error(error);
                 toast({
@@ -1172,6 +1174,7 @@ export default {
             }
         },
         useCustomLogoChange () {
+            this.logoUpload = null;
             if (!this.useCustomLogo) this.logoFilename = '';
         },
 
@@ -2076,7 +2079,7 @@ div
                 label.label Select a logo
                 .control
                   .select.is-small.is-fullwidth
-                    select(v-model="logoFilename")
+                    select(v-model="logoFilename", @change="logoUpload = null")
                       option(default, disabled, value="") Select a logo
                       template(v-for="logo in logos", :key="logo")
                         option(v-bind:value="logo") {{ logo }}

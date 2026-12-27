@@ -89,10 +89,6 @@ div.d3-tooltip {
     gap: 0.5rem 0.75rem;
 }
 
-.debrief-choice > * {
-    max-width: 100%;
-}
-
 .debrief-choice select {
     max-width: 100%;
 }

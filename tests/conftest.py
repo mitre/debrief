@@ -202,7 +202,8 @@ async def caldera(needs_caldera, monkeypatch, tmp_path):
 
     import server
     from app.api.rest_api import RestApi
-    from app.api.v2 import make_app
+    from app.api.v2 import make_app, request_size_middleware
+    from app.api.v2.security import pass_option_middleware
     from app.objects.c_ability import Ability
     from app.objects.c_adversary import Adversary
     from app.objects.c_agent import Agent
@@ -236,7 +237,7 @@ async def caldera(needs_caldera, monkeypatch, tmp_path):
     settings['main'].update({f'api_key_{access.name.lower()}': key for access, key in teams.items()}, plugins=['debrief'])
     for name, section in settings.items():
         BaseWorld.apply_config(name, section, apply_hash=True)
-    application = web.Application()
+    application = web.Application(middlewares=[pass_option_middleware, request_size_middleware])
     app_svc = AppService(application)
     for service in (AuthService, ContactService, DataService, FileSvc, KnowledgeService, PlanningService, RestService):
         service()

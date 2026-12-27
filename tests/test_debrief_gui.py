@@ -115,6 +115,9 @@ class TestSanitizeFilename:
         # Spaces become underscores or are removed
         assert ' ' not in result
 
+    def test_no_dot_in_front(self):
+        assert DebriefGui._sanitize_filename('.logo.png') == 'logo.png'
+
 
 # ---------------------------------------------------------------------------
 # DebriefGui._save_svgs / _clean_downloads

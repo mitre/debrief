@@ -122,6 +122,8 @@ class DebriefGui(BaseWorld):
         data = await self._read(request, **{'operations': list, 'graphs': dict, 'report-sections': list})
         svg_data = data['graphs']
         header_logo_filename = data.get('header-logo')
+        if header_logo_filename and header_logo_filename not in self._logos():
+            return web.json_response({'error': 'header-logo is not the name of an uploaded logo'}, status=400)
         try:
             self._save_svgs(svg_data)
             if data['operations']:
@@ -157,12 +159,14 @@ class DebriefGui(BaseWorld):
             return web.json_response(dict(filename=filename, json_bytes=operations))
         return web.json_response('No operations selected')
 
-    async def all_logos(self, request):
+    def _logos(self):
         uploaded_logos_dir = os.path.relpath(os.path.join(self.uploads_dir, 'header-logos'))
-        logos = [filename for filename in os.listdir(uploaded_logos_dir) if os.path.isfile(
+        return [filename for filename in os.listdir(uploaded_logos_dir) if os.path.isfile(
             os.path.relpath(os.path.join(uploaded_logos_dir, filename))
         ) and not filename.startswith('.')]
-        return web.json_response(dict(logos=logos))
+
+    async def all_logos(self, request):
+        return web.json_response(dict(logos=self._logos()))
 
     _MAX_LOGO_SIZE = 5 * 1024 * 1024  # 5 MB
     _ALLOWED_LOGO_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'}
@@ -382,7 +386,7 @@ class DebriefGui(BaseWorld):
     @staticmethod
     def _sanitize_filename(filename):
         _, split_name = os.path.split(filename)
-        cleaned = re.sub(r'(?u)[^-\w._]', '', split_name).strip()
+        cleaned = re.sub(r'(?u)[^-\w._]', '', split_name).strip().lstrip('.')  # a name with a dot in front is not in the list of logos
         return re.sub(r'\s+', '_', cleaned)
 
     @staticmethod

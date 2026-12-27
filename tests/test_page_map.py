@@ -1,6 +1,8 @@
-"""On the map of the page no host, name or network lies on another one. Runs the script of the page with node."""
+"""On the map of the page no host, name or network lies on another one, and a host that somebody chooses is in sight. Runs the script of the page
+with node."""
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -13,14 +15,24 @@ LETTER = 9  # stands in for the browser, which measures a text: each letter is s
 
 RUN = """
 const script = /<script>(.*?)<\\/script>/s.exec(require('fs').readFileSync(process.argv[1], 'utf8'))[1].replace(/^import .*$/gm, '').replace('export default', 'return');
-const letter = Number(process.argv[3]);
+const [letter, more] = [Number(process.argv[3]), JSON.parse(process.argv[4])];
 globalThis.document = { body: {}, createElement: () => ({ getContext: () => ({ measureText: (text) => ({ width: letter * text.length }) }) }) };
 globalThis.getComputedStyle = () => ({ fontFamily: 'sans-serif' });
 const page = new Function(script)();
-const map = { topoData: JSON.parse(process.argv[2]), ...page.methods };
+const map = { ...page.data(), ...page.methods, ...more, topoData: JSON.parse(process.argv[2]) };
 for (const [name, get] of Object.entries(page.computed)) Object.defineProperty(map, name, { get });
-console.log(JSON.stringify({ networks: map.topoSubnets, hosts: map.topoHosts, width: map.topoSvgWidth, height: map.topoSvgHeight }));
+new (async () => {}).constructor('map', process.argv[5])(map).then((result) => console.log(JSON.stringify(result)));
 """
+DRAWN = 'return { networks: map.topoSubnets, hosts: map.topoHosts, width: map.topoSvgWidth, height: map.topoSvgHeight };'
+
+needs_node = pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+
+
+def _run(data, steps, letter=LETTER, **more):
+    """What the steps return. They are the body of a function that gets the page with this map, on which each letter is so wide."""
+    done = subprocess.run(['node', '-e', RUN, PAGE, json.dumps(data), str(letter), json.dumps(more), steps], capture_output=True, text=True, timeout=60)
+    assert done.stderr == '', done.stderr
+    return json.loads(done.stdout)
 
 
 def _map(running, found, networks, name):
@@ -49,13 +61,14 @@ def _boxes(host):
         yield x - half, y + r + below - 11, x + half, y + r + below + 4
 
 
-@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+@needs_node
+@pytest.mark.parametrize('is_for_report', [False, True], ids=['page', 'report'])
 @pytest.mark.parametrize('name', ['web01', LONG], ids=['short', 'long'])
 @pytest.mark.parametrize('running, found, networks', [(0, 0, 0), (0, 0, 1), (1, 0, 1), (2, 0, 3), (4, 0, 1), (3, 5, 2), (3, 6, 2), (12, 40, 7), (0, 6, 1)])
-def test_nothing_lies_on_anything_else(running, found, networks, name):
-    done = subprocess.run(['node', '-e', RUN, PAGE, json.dumps(_map(running, found, networks, name)), str(LETTER)], capture_output=True, text=True, timeout=60)
-    assert done.stderr == ''
-    drawn = json.loads(done.stdout)
+def test_nothing_lies_on_anything_else(running, found, networks, name, is_for_report):
+    """In the report no name is cut, because nobody can ask for the rest there."""
+    drawn = _run(_map(running, found, networks, name), DRAWN, topoIsForReport=is_for_report)
+    assert not is_for_report or [host['shownName'] for host in drawn['hosts']] == [host['hostname'] for host in drawn['hosts']]
 
     boxes = [(host['id'], box) for host in drawn['hosts'] for box in _boxes(host)]
     assert len(boxes) >= 2 * (1 + (running + found) * max(networks - 1, min(networks, 1)))
@@ -70,3 +83,90 @@ def test_nothing_lies_on_anything_else(running, found, networks, name):
             assert band[0] <= a[0] and band[1] <= a[1] and a[2] <= band[2] and a[3] <= band[3], host
     for left, right in zip(drawn['networks'], drawn['networks'][1:]):
         assert left['x'] + left['w'] <= right['x']
+
+
+@needs_node
+@pytest.mark.parametrize('letter', [7.31, 8.07, 8.43])
+@pytest.mark.parametrize('running, found', [(1, 0), (0, 6)], ids=['large', 'small'])
+def test_a_name_fits_into_the_network_that_was_made_for_it(running, found, letter):
+    """A letter of a browser is no whole number wide. Each network here is as wide as its own name needs."""
+    names = ['x' * length for length in range(18, 32)]
+    hosts, subnets = {}, []
+    for name in names:
+        ids = [f'{name} {number}' for number in range(running + found)]
+        hosts.update({id_: dict(id=id_, hostname=name, ips=[name], platform='linux', compromised=bool(running)) for id_ in ids})
+        subnets.append(dict(cidr=name, hosts=ids))
+    drawn = _run(dict(hosts=hosts, subnets=subnets, edges=[]), DRAWN, letter)
+    assert {host['shownName'] for host in drawn['hosts']} == set(names)
+
+
+@needs_node
+@pytest.mark.parametrize('running, found, networks', [(5, 0, 4), (3, 6, 4), (12, 40, 7)])
+def test_a_chosen_host_is_in_sight_beside_its_panel(running, found, networks):
+    """The panel opens beside the map and takes room from it. Chooses each host with the map at its beginning and at its end, and goes to it with
+    the Tab key: the circle, the name and the address are in the box afterwards. Finds everything that the page does with a host."""
+    with open(PAGE, encoding='utf-8') as f:
+        actions = set(re.findall(r'@(?:click|key\w+)[\w.]*="(\w+\(host(?:\.id)?\))"', f.read()))
+    assert len(actions) == 2
+    cut = _run(_map(running, found, networks, LONG), """
+      const cut = [], half = map.topoSvgWidth / 2, chosen = new Set();
+      for (const code of %s) for (const host of map.topoHosts) {
+        for (const isAtEnd of [false, true]) {
+          const box = { clientWidth: 900, clientHeight: 300, scrollLeft: isAtEnd ? half : 0, scrollTop: isAtEnd ? map.topoSvgHeight : 0 };
+          box.querySelector = () => ({ getBoundingClientRect: () => ({ width: map.topoSvgWidth }) });
+          map.$refs = { topoMainCanvas: box };
+          map.$nextTick = async () => { box.clientWidth = map.topoSelectedHost ? 420 : 900; };
+          map.topoSelectedHost = null;
+          new Function('map', 'host', `with (map) { ${code}; }`)(map, host);
+          await new Promise((done) => setTimeout(done));
+          const [left, top] = [host.left, host.y - host.radius];
+          const [right, bottom] = [host.left + host.width, host.y + (host.isSmall ? host.radius : host.radius + 40)];
+          const isIn = left >= box.scrollLeft && right <= box.scrollLeft + box.clientWidth && top >= box.scrollTop && bottom <= box.scrollTop + box.clientHeight;
+          if (!isIn) cut.push([code, host.id, isAtEnd]);
+          if (map.topoSelectedHost) chosen.add(host.id);
+        }
+      }
+      return [cut, chosen.size];
+    """ % json.dumps(sorted(actions)))
+    assert cut == [[], 1 + (running + found) * (networks - 1)]
+
+
+@needs_node
+def test_the_map_of_the_report_hides_the_lines_behind_the_names():
+    """The program that draws the report knows no outline of a letter, so each name gets a piece of paper of its own size. The map of the page is as
+    before afterwards."""
+    papers, shown, before, after = _run(_map(2, 1, 3, LONG), """
+      let shown;
+      const make = (tag) => ({ tag, set: {}, setAttribute(name, value) { this.set[name] = value; } });
+      const texts = [];
+      const text = (words) => ({ ...make('text'), words, papers: [], getBBox: () => ({ x: -1, y: 2, width: words.length, height: 4 }), before(paper) { this.papers.push(paper); } });
+      const picture = () => {
+        shown = map.topoHosts.map(({ shownName, shownAddress }) => [shownName, shownAddress]);
+        texts.push(...shown.map((words) => words.filter(Boolean).map(text)));
+        const none = { querySelectorAll: () => [], appendChild() {} };
+        return {
+          ...make('svg'), appendChild() {}, getBBox: () => ({ x: 0, y: 0, width: 9, height: 9 }),
+          querySelector: () => none, querySelectorAll: (kind) => (kind === '.topo-host' ? texts.map((names) => ({ querySelectorAll: () => names })) : []),
+        };
+      };
+      Object.assign(document, {
+        querySelector: () => ({ cloneNode: picture }), getElementById: () => ({ appendChild() {} }), createElementNS: (_, tag) => make(tag),
+      });
+      globalThis.XMLSerializer = class { serializeToString() { return ''; } };
+      globalThis.window = { btoa: () => 'picture' };
+      map.$nextTick = async () => {};
+      const state = () => [[...map.topoRevealedHosts], map.topoSvgWidth, map.topoHosts.map(({ shownName }) => shownName)];
+      const before = state(), graphs = await map.getGraphData();
+      return [texts.flat().map(({ words, papers }) => [words.length, papers.map(({ tag, set }) => [tag, set.x, set.y, set.width, set.height])]), shown, before, state()];
+    """)
+    assert LONG in [name for name, _ in shown] and len(papers) >= 7
+    assert papers == [[length, [['rect', -1, 2, length, 4]]] for length, _ in papers]
+    assert before == after and LONG not in before[2]
+
+
+def test_a_line_that_comes_to_a_name_ends_before_it():
+    """On the page the outline of the letters hides the lines behind them, also between two letters."""
+    with open(PAGE, encoding='utf-8') as f:
+        rule = re.search(r'\.topo-canvas \.topo-host-label,\n\.topo-canvas \.topo-host-ip {([^}]*)}', f.read())[1]
+    assert 'paint-order: stroke' in rule
+    assert int(re.search(r'stroke-width: (\d+);', rule)[1]) >= 8

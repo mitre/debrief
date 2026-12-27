@@ -289,12 +289,13 @@ div.d3-tooltip {
     pointer-events: none;
 }
 
-/* A line that runs behind a name leaves it readable */
+/* A line that comes to a name ends before it and goes on behind it */
 .topo-canvas .topo-host-label,
 .topo-canvas .topo-host-ip {
     paint-order: stroke;
     stroke: #121212;
-    stroke-width: 3;
+    stroke-linejoin: round;
+    stroke-width: 8;
 }
 
 .topo-badge circle {
@@ -691,6 +692,7 @@ export default {
         topoExpandedStep: null,
         topoStepCounts: {},
         topoShowAll: false,    // true = static full view, false = progressive replay
+        topoIsForReport: false, // then each network is as wide as its longest name: in the report nobody can ask for the rest
     };
   },
   created() {
@@ -1077,6 +1079,7 @@ export default {
                     allHosts.add('c2');
                     this.topoRevealedHosts = allHosts;
                 }
+                this.topoIsForReport = true;
 
                 // Wait for Vue to re-render with all hosts/edges revealed
                 await this.$nextTick();
@@ -1089,11 +1092,8 @@ export default {
                     el.style.display = '';
                 });
 
-                // On the page a very long name ends in three dots, in the report nobody can ask for the rest
-                newSvg.querySelectorAll('[data-text]').forEach((el) => {
-                    el.textContent = el.getAttribute('data-text');
-                    el.removeAttribute('data-text');
-                });
+                // The letters have the size for which the map was laid out
+                newSvg.querySelectorAll('text').forEach((el) => el.setAttribute('font-size', MAP.letter));
 
                 document.getElementById('copy').appendChild(newSvg);
 
@@ -1110,6 +1110,17 @@ export default {
                 });
                 newSvg.querySelectorAll('.topo-host-ip').forEach((el) => {
                     el.style.fill = '#666';
+                });
+
+                // A line that comes to a name goes on behind it
+                const network = '#f1f1f4';
+                newSvg.querySelectorAll('.topo-host').forEach((el, number) => {
+                    el.querySelectorAll('.topo-host-label, .topo-host-ip').forEach((name) => {
+                        const { x, y, width, height } = name.getBBox();
+                        const paper = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                        Object.entries({ x, y, width, height, fill: this.topoHosts[number].id === 'c2' ? '#fff' : network }).forEach((entry) => paper.setAttribute(...entry));
+                        name.before(paper);
+                    });
                 });
 
                 // Light circles with dark border for print
@@ -1133,7 +1144,7 @@ export default {
                 newSvg.querySelectorAll('.topo-zone').forEach((el) => {
                     el.setAttribute('stroke', '#888');
                     el.setAttribute('stroke-width', '1.5');
-                    el.setAttribute('fill', 'rgba(200, 200, 210, 0.25)');
+                    el.setAttribute('fill', network);
                 });
 
                 // Inject edge paths directly — v-if may not have rendered them due to Set reactivity
@@ -1175,8 +1186,9 @@ export default {
 
                 document.getElementById('copy').innerHTML = '';
 
-                // Restore reveal state
+                // The map of the page as it was
                 this.topoRevealedHosts = wasRevealed;
+                this.topoIsForReport = false;
             }
 
             // D3 force-directed graphs (steps, tactic, technique) are omitted from
@@ -1686,7 +1698,7 @@ export default {
         topoTextWidth(text) {
             this._pen ??= document.createElement('canvas').getContext('2d');
             this._pen.font = `500 ${MAP.letter}px ${getComputedStyle(document.body).fontFamily}`;
-            return this._pen.measureText(text).width;
+            return Math.ceil(this._pen.measureText(text).width); // whole, so that a text fits into the room that was made for it
         },
 
         // The text, or as much of it as fits and three dots
@@ -1713,11 +1725,12 @@ export default {
             const move = (at, room, size, start) => Math.min(Math.max(start, at + room - size), at - room);
             const top = id === 'c2' ? host.y * scale - box.clientHeight / 2 : box.scrollTop;
             box.scrollTop = move(host.y * scale, (this.topoIconRadius + MAP.below) * scale, box.clientHeight, top);
-            box.scrollLeft = move(host.x * scale, (host.room / 2 + MAP.gap) * scale, box.clientWidth, box.scrollLeft);
+            box.scrollLeft = move((host.left + host.width / 2) * scale, (host.width + MAP.gap) / 2 * scale, box.clientWidth, box.scrollLeft);
         },
 
         topoSelectHost(host) {
             this.topoSelectedHost = host.compromised ? this.topoData.hosts[host.id] : host;
+            this.topoShow(host.id); // the panel takes room from the map
         },
 
         topoHostCurrentSteps(hostId) {
@@ -1770,13 +1783,13 @@ export default {
         },
   },
   computed: {
-        // Where the networks and the hosts stand. Nothing lies on anything else.
+        // Where the networks and the hosts stand. Nothing lies on anything else. `left` and `width` are the room of a host with its name.
         topoLayout() {
             const hosts = this.topoData?.hosts || {};
             const radius = this.topoIconRadius;
             const hostHeight = 2 * radius + MAP.below;
             const nameWidth = (host) => Math.max(this.topoTextWidth(host.hostname), this.topoTextWidth(this.topoAddress(host)));
-            const bounded = (width) => Math.min(Math.max(width + 2 * MAP.gap, MAP.least), MAP.most);
+            const bounded = (width) => Math.min(Math.max(width + 2 * MAP.gap, MAP.least), this.topoIsForReport ? Infinity : MAP.most);
             const placed = {};
             const c2Width = hosts.c2 ? bounded(nameWidth(hosts.c2)) : MAP.least;
             let x = c2Width + MAP.margin;
@@ -1790,11 +1803,11 @@ export default {
                 const w = bounded(Math.max(0, ...large.map((id) => nameWidth(hosts[id])), ...small.map((id) => beside + this.topoTextWidth(hosts[id].hostname))));
                 let y = MAP.margin + MAP.head;
                 large.forEach((id) => {
-                    placed[id] = { x: x + w / 2, y: y + MAP.gap + radius, room: w - MAP.gap, radius, isSmall: false };
+                    placed[id] = { x: x + w / 2, y: y + MAP.gap + radius, left: x, width: w, room: w - MAP.gap, radius, isSmall: false };
                     y += hostHeight;
                 });
                 small.forEach((id) => {
-                    placed[id] = { x: x + MAP.gap + MAP.dot, y: y + MAP.row / 2, room: w - 2 * MAP.gap - beside, radius: MAP.dot, isSmall: true };
+                    placed[id] = { x: x + MAP.gap + MAP.dot, y: y + MAP.row / 2, left: x, width: w, room: w - 2 * MAP.gap - beside, radius: MAP.dot, isSmall: true };
                     y += MAP.row;
                 });
                 const h = Math.max(y + MAP.gap - MAP.margin, known.length ? 0 : 80);
@@ -1803,7 +1816,7 @@ export default {
                 return band;
             });
             const height = Math.max(300, ...subnets.map((subnet) => subnet.y + subnet.h + MAP.margin));
-            placed.c2 = { x: c2Width / 2, y: height / 2, room: c2Width - MAP.gap, radius, isSmall: false };
+            placed.c2 = { x: c2Width / 2, y: height / 2, left: 0, width: c2Width, room: c2Width - MAP.gap, radius, isSmall: false };
             return { subnets, placed, width: Math.max(640, x + MAP.margin), height };
         },
 
@@ -2076,16 +2089,21 @@ div
                     :transform="`translate(${host.x}, ${host.y})`",
                     :class="{ 'is-compromised': host.compromised, 'is-discovered': !host.compromised, 'is-active': topoActiveHost === host.id, 'is-visited': topoVisitedHosts.has(host.id) }",
                     v-tooltip="[host.hostname, (host.ips || []).join(', ') || 'No IP', host.platform].join(', ')",
-                    @click="topoSelectHost(host)"
+                    role="button",
+                    tabindex="0",
+                    @click="topoSelectHost(host)",
+                    @keydown.enter.prevent="topoSelectHost(host)",
+                    @keydown.space.prevent="topoSelectHost(host)",
+                    @keyup.tab="topoShow(host.id)"
                   )
                     circle.topo-glow(:r="host.radius + 6", v-if="topoActiveHost === host.id")
                     circle.topo-host-bg(:r="host.radius")
                     image.topo-host-icon(:href="topoPlatformSvg(host.platform)", :x="-0.65 * host.radius", :y="-0.65 * host.radius", :width="1.3 * host.radius", :height="1.3 * host.radius")
                     //- Pivot indicator: dashed orange ring
                     circle.topo-pivot-ring(v-if="host.isPivot", :r="host.radius + 4", fill="none", stroke="#FFB000", stroke-width="1.5", stroke-dasharray="4 3")
-                    text.topo-host-label(v-if="host.isSmall", :x="2 * host.radius", y="5", :data-text="host.hostname") {{ host.shownName }}
-                    text.topo-host-label(v-else, :y="host.radius + 20", text-anchor="middle", :data-text="host.hostname") {{ host.shownName }}
-                    text.topo-host-ip(v-if="host.address && !host.isSmall", :y="host.radius + 36", text-anchor="middle", font-size="0.75em", fill="#aaa", :data-text="host.address") {{ host.shownAddress }}
+                    text.topo-host-label(v-if="host.isSmall", :x="2 * host.radius", y="5") {{ host.shownName }}
+                    text.topo-host-label(v-else, :y="host.radius + 20", text-anchor="middle") {{ host.shownName }}
+                    text.topo-host-ip(v-if="host.address && !host.isSmall", :y="host.radius + 36", text-anchor="middle", font-size="0.75em", fill="#aaa") {{ host.shownAddress }}
                     g.topo-badge(v-if="host.compromised && topoHostCurrentSteps(host.id) > 0")
                       circle(:cx="host.radius - 4", :cy="4 - host.radius", :r="topoHostCurrentSteps(host.id) > 99 ? 13 : 10", fill="#4c0089")
                       text(:x="host.radius - 4", :y="4 - host.radius", text-anchor="middle", dominant-baseline="central", fill="white", font-size="0.75em") {{ topoHostCurrentSteps(host.id) }}
@@ -2110,7 +2128,7 @@ div
                 span.tag.is-small(v-if="topoSelectedHost.privilege") {{ topoSelectedHost.privilege }}
             .topo-detail-section(v-if="topoSelectedHost.compromised && topoHostSteps.length")
               p.is-size-7.has-text-weight-bold.mb-1 Steps ({{ topoHostSteps.length }})
-              .topo-step(v-for="step in topoHostSteps", :key="step.id", @click="topoExpandedStep = (topoExpandedStep === step.id ? null : step.id)")
+              .topo-step(v-for="step in topoHostSteps", :key="step.id", v-pressable, @click="topoExpandedStep = (topoExpandedStep === step.id ? null : step.id)")
                 .is-flex.is-align-items-center
                   span.topo-step-dot(:class="replayStatusTagClass(step.status)")
                   span.is-size-7.topo-step-name {{ step.ability_name }}

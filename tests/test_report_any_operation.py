@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 from base64 import b64encode
+from html.parser import HTMLParser
 from io import BytesIO
 from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -50,6 +51,7 @@ MIN_GRAPH_SECTIONS = 5
 MIN_COLUMNS = 44
 MIN_GRAPHS = 5
 MIN_GRAPH_TEXTS = 30
+MIN_SHOWN_TEXTS = 29
 MIN_LINE_CASES = 26
 # Was 1370: build_topology no longer invents a C2 edge and a lateral edge for an
 # operation that ran no step, so the 'chain are all gone' case draws two fewer lines.
@@ -285,6 +287,79 @@ async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):
     assert len(builders) >= MIN_GRAPHS
     assert len(texts) >= MIN_GRAPH_TEXTS
     assert failures == {}
+
+
+# Stands in for the browser and d3: draws each graph with the script of the page, holds the mouse over each node, and prints
+# everything that the script then writes into the page
+DRAW = """
+const [script, graphs] = process.argv.slice(1).map((file) => require('fs').readFileSync(file, 'utf8'));
+const element = () => ({ children: [{ setAttribute() {} }], classList: { add() {} }, style: {}, innerHTML: '', outerHTML: '',
+  getAttribute: () => '0', setAttribute() {}, cloneNode: element });
+global.document = { getElementById: element };
+global.CSS = { escape: (text) => text };
+global.fetch = () => new Promise(() => {});
+global.d3 = { drag: () => selection([]) };
+let written = [];
+const calls = {
+  data: (_, data) => selection(data),
+  html: (data, value) => { written.push(...data.map((d) => String(typeof value === 'function' ? value.call(element(), d) : value))); return selection(data); },
+  on: (data, event, run) => { if (event !== 'mouseout') data.forEach((d, i) => run(d, i)); return selection(data); },
+};
+const selection = (data) => new Proxy({}, { get: (_, name) => (...given) => calls[name] ? calls[name](data, ...given) : selection(data) });
+require('vm').runInThisContext(script);
+console.log(JSON.stringify(JSON.parse(graphs).map((graph) => {
+  written = [];
+  writeGraph({ ...graph, svg: selection([{}]), tooltip: selection([{}]), simulation: selection([{}]) });
+  return written;
+})));
+"""
+
+
+class _PageCode(HTMLParser):
+    """The names of the elements in a piece of the page, and the text that a reader sees."""
+    def __init__(self, code):
+        super().__init__()
+        self.elements, self.text = set(), ''
+        self.feed(code)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.elements.add(tag)
+
+    def handle_data(self, data):
+        self.text += data
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+@pytest.mark.parametrize('value', ['<mark id="a">', '&lt;mark id=&quot;a&quot;&gt;', "&amp;lt;mark id='a'&amp;gt;"])
+async def test_every_graph_shows_every_text_as_it_is(gui, operation, tmp_path, value):
+    """A reader sees each text the way that a user, an agent or a fact gave it, whatever signs are in it."""
+    service, graphs, failures = gui.debrief_svc, {}, {}
+    builders = [name for name in dir(service) if name.startswith('build_') and name.endswith('_d3')]
+    texts = [(kind, name) for kind, find in OBJECTS.items() for name in _texts(find(operation()))]
+    for kind, name in texts:
+        changed = operation()
+        _set(changed, kind, name, value)
+        service.data_svc.locate.return_value = [changed]
+        for builder in builders:
+            graph = json.dumps(await getattr(service, builder)([changed.id]), default=str)
+            if json.dumps(value) in graph:
+                graphs[f'{builder}: {kind} {name}'] = json.loads(graph)
+
+    (tmp_path / 'graphs').write_text(json.dumps(list(graphs.values())))
+    done = subprocess.run(['node', '-e', DRAW, os.path.join(ROOT, 'plugins', 'debrief', 'static', 'js', 'graph.js'), str(tmp_path / 'graphs')],
+                          capture_output=True, text=True, timeout=60)
+    assert done.stderr == ''
+    shown = 0
+    for way, written in zip(graphs, json.loads(done.stdout), strict=True):
+        pieces = [_PageCode(code) for code in written]
+        shown += any(value in piece.text for piece in pieces)
+        elements = set().union(*(piece.elements for piece in pieces)) - {'br'}
+        if elements or not pieces:
+            failures[way] = elements or 'nothing was drawn'
+
+    assert failures == {}
+    assert shown >= MIN_SHOWN_TEXTS
 
 
 @pytest.fixture

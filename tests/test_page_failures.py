@@ -144,6 +144,7 @@ def test_the_last_choice_counts():
     parts, changed, late = _run("""
       const choose = {
         loadOperation: (page, id) => { page.selectedOperationId = id; page.loadOperation(); },
+        addOperation: (page, id) => page.addOperation({ target: { value: id } }),
         showCommand: (page, id) => page.showCommand(id, '', id),
       };
       const answer = (questions) => questions.forEach(([question, give]) => give({ data: {
@@ -172,7 +173,7 @@ def test_the_last_choice_counts():
     others = {'readOperations', 'readSections', 'readLogos', 'downloadPDF', 'downloadJSON'}  # they show nothing that somebody has chosen before
     # uploadLogo also fills the list of the logos, see test_a_late_upload_keeps_the_logo_chosen_since
     assert set(parts) == {'loadOperation', 'showCommand', 'uploadLogo'} | others
-    assert (changed, late) == ([], 3)
+    assert (changed, late) == ([], 5)
 
 
 @needs_node

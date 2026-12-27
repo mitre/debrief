@@ -1,4 +1,4 @@
-"""What the tabs of the page show of an operation. Runs the script of the page with node, and the code that its template names."""
+"""What the page shows of one operation or several, above all in its tabs. Runs the script of the page with node, and the code that its template names."""
 import json
 import os
 import re
@@ -73,10 +73,10 @@ def test_every_tab_has_its_part():
 def test_each_step_opens_its_own_command():
     """The list has every step, and its button asks for the result of this step in its operation."""
     rows, press = re.search(r'tr\(v-for="step in (\w+)"', _tab('steps'))[1], re.search(r'@click="(showCommand[^"]*)"', _tab('steps'))[1]
-    operations = [_operation('one', [_step(1, 'one'), _step(2, 'one', status=1), _step(3, 'one', cleanup=1)])]
+    operations = [_operation('one', [_step(1, 'one'), _step(2, 'one', status=1), _step(3, 'one', cleanup=1)]), _operation('two', [_step(1, 'two')])]
     shown, asked = _run(operations, """
       page.selectedOperationId = 'one';
-      page.loadOperation();
+      page.addOperation({ target: { value: 'two' } });
       await wait();
       asked.length = 0;
       const steps = page[%s];
@@ -85,3 +85,44 @@ def test_each_step_opens_its_own_command():
     """ % (json.dumps(rows), json.dumps(press)))
     assert shown == [step['id'] for operation in operations for step in operation['chain']]
     assert asked == [f"/api/v2/operations/{operation['id']}/links/{step['id'].replace('/', '%2F')}/result" for operation in operations for step in operation['chain']]
+
+
+@needs_node
+def test_several_operations_are_shown_together():
+    """Whatever the page asks about the operation that is selected, it asks about those that were added, too. A step belongs to one of them. Finds
+    the parts of the page that ask the server."""
+    operations = [_operation(name, [_step(1, name)]) for name in ('one', 'two', 'three')]
+    asked, names, steps, left, alone = _run(operations, """
+      const parts = Object.keys(page).filter((name) => typeof page[name] === 'function' && /operations(=\\${|'?: )/.test(page[name]) && String(page[name]).includes('$api'));
+      URL.createObjectURL = () => {};
+      globalThis.document = { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, click() {}, remove() {} }), body: { appendChild() {} } };
+      const target = { value: 'three' };
+      page.selectedOperationId = 'one';
+      page.addOperation({ target });
+      page.addOperation({ target: { value: 'two' } });
+      const names = [target.value, page.topoOperationName, page.moreOperations.length];
+      await wait();
+      asked.length = 0;
+      const questions = {};
+      for (const name of parts) { page[name](); await wait(); await wait(); questions[name] = asked.splice(0); }
+      const steps = page.steps.map(({ id, operation_id, operation_name }) => [id, operation_id, operation_name]);
+      page.takeOutOperation('three');
+      await wait();
+      const left = [page.stats.map(({ id }) => id), page.moreOperations.map(({ id }) => id)];
+      page.selectedOperationId = 'three';
+      read(%s, {});
+      await wait();
+      return [questions, names, steps, left, [page.stats.map(({ id }) => id), page.moreOperations.map(({ id }) => id)]];
+    """ % json.dumps('(() => { %s })()' % _changes_the_selected_operation()))
+    assert asked.keys() == {'loadOperation', 'downloadPDF', 'downloadJSON'}
+    questions = [question for all_of_one in asked.values() for question in all_of_one]
+    assert len(questions) >= 4 and [question for question in questions if 'one,three,two' not in question] == []
+    assert names == ['', 'one, two, three', 0]
+    assert sorted(steps) == [[f'{name}/1', name, name] for name in ('one', 'three', 'two')]
+    assert left == [['one', 'two'], ['three']]
+    assert alone == [['three'], ['one', 'two']], 'a new choice begins anew'
+
+
+def _changes_the_selected_operation():
+    with open(PAGE, encoding='utf-8') as f:
+        return re.search(r'select\(v-model="selectedOperationId"[^)]*@change="([^"]*)"', f.read())[1]

@@ -82,6 +82,21 @@ div.d3-tooltip {
     background-color: #121212;
 }
 
+.debrief-choice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.debrief-choice > * {
+    max-width: 100%;
+}
+
+.debrief-choice select {
+    max-width: 100%;
+}
+
 /* ==================== TOPOLOGY REPLAY ==================== */
 
 .topo-controls {
@@ -304,11 +319,13 @@ div.d3-tooltip {
     flex: none;
 }
 
+.debrief-choice .tag,
 .topo-detail .tag {
     max-width: 100%;
     height: auto;
     min-height: 2em;
     white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .topo-detail-header {
@@ -585,6 +602,7 @@ export default {
     return {
         operations: [],
         selectedOperationId: '',
+        otherOperationIds: [], // shown together with the selected one
         activeTab: 'stats',
 
         stats: [],
@@ -735,11 +753,28 @@ export default {
             this.activeReportSections = this.reportSections.map((section) => section.key);
         },
 
+        // The selected operation comes first
+        shownOperationIds() {
+            return [this.selectedOperationId, ...this.otherOperationIds].filter(Boolean);
+        },
+
+        addOperation({ target }) {
+            this.otherOperationIds.push(target.value);
+            target.value = ''; // the list says again what it is for
+            this.loadOperation();
+        },
+
+        takeOutOperation(id) {
+            this.otherOperationIds = this.otherOperationIds.filter((other) => other !== id);
+            this.loadOperation();
+        },
+
         loadOperation() {
-            const id = this.selectedOperationId;
-            if (!id.length) return;
-            this.$api.post('/api/v2/plugins/debrief/report', { operations: [id] }).then((data) => {
-                if (id !== this.selectedOperationId) return; // a late answer: somebody has chosen another operation since
+            const ids = this.shownOperationIds();
+            if (!ids.length) return;
+            const isLate = () => ids.join() !== this.shownOperationIds().join(); // somebody has chosen other operations since
+            this.$api.post('/api/v2/plugins/debrief/report', { operations: ids }).then((data) => {
+                if (isLate()) return;
                 data = data.data;
                 this.stats = data.operations;
                 this.agents = data.agents;
@@ -747,7 +782,7 @@ export default {
                 this.steps = [];
                 this.stats.forEach((stat) => {
                     stat.chain.forEach((c) => {
-                        this.steps.push({ ...c, operation_id: stat.id });
+                        this.steps.push({ ...c, operation_id: stat.id, operation_name: stat.name });
                     });
                 });
 
@@ -773,8 +808,8 @@ export default {
                 this.topoStepCounts = {};
                 this.topoShowAll = false;
                 this.replayCursor = -1;
-                this.$api.get(`/api/v2/plugins/debrief/topology?operations=${id}`).then((topo) => {
-                    if (id === this.selectedOperationId) this.topoData = topo.data;
+                this.$api.get(`/api/v2/plugins/debrief/topology?operations=${ids.join()}`).then((topo) => {
+                    if (!isLate()) this.topoData = topo.data;
                     // Only C2 visible — press play to start revealing
                 }).catch((error) => {
                     console.error(error);
@@ -789,7 +824,7 @@ export default {
                     });
                 });
 
-                updateReportGraph([id]);
+                updateReportGraph(ids);
             }).catch((error) => {
                 toast({
                   message:
@@ -919,7 +954,7 @@ export default {
 
         async downloadPDF() {
             let requestBody = {
-                'operations': [this.selectedOperationId],
+                'operations': this.shownOperationIds(),
                 'graphs': await this.getGraphData(),
                 'report-sections': this.activeReportSections,
                 'header-logo': this.logoFilename
@@ -948,7 +983,7 @@ export default {
         },
 
         downloadJSON() {
-          this.$api.post('/api/v2/plugins/debrief/json', { 'operations': [this.selectedOperationId] }).then((data) => {
+          this.$api.post('/api/v2/plugins/debrief/json', { 'operations': this.shownOperationIds() }).then((data) => {
                 data = data.data;
                 this.downloadJson(data.filename, data);
             }).catch((error) => {
@@ -1780,10 +1815,16 @@ export default {
             return this.topoLayout.height;
         },
 
+        otherOperations() {
+            return this.operations.filter(({ id }) => this.otherOperationIds.includes(id));
+        },
+
+        moreOperations() {
+            return this.operations.filter(({ id }) => !this.shownOperationIds().includes(id));
+        },
+
         topoOperationName() {
-            if (!this.selectedOperationId || !this.operations) return '';
-            const op = this.operations.find(o => o.id === this.selectedOperationId);
-            return op ? op.name : '';
+            return [...this.operations.filter(({ id }) => id === this.selectedOperationId), ...this.otherOperations].map(({ name }) => name).join(', ');
         },
 
         topoHostSteps() {
@@ -1820,9 +1861,9 @@ div
   h2 Debrief
   p
     strong Campaign Analytics.
-    |  Debrief gathers overall campaign information and analytics for operations.
-    |  It provides a centralized view of operation metadata, graphical displays of
-    |  the operation, the techniques and tactics used, and the facts discovered by the operation.
+    |  Debrief gathers overall campaign information and analytics for one or several operations.
+    |  It provides a centralized view of operation metadata, a map of the network with a replay,
+    |  the steps, the techniques and tactics used, and the facts discovered by the operations.
 
 hr
 
@@ -1847,12 +1888,20 @@ div
     svg#debrief-tactic-svg.op-svg.debrief-svg
     svg#debrief-technique-svg.op-svg.debrief-svg
 
-  .is-flex.is-align-items-center.mb-3(style="gap:12px")
+  .debrief-choice.mb-3
     .select.is-small
-      select(v-model="selectedOperationId", @change="loadOperation")
+      select(v-model="selectedOperationId", aria-label="Operation", @change="otherOperationIds = []; loadOperation()")
         option(disabled selected value="") Select an operation
         template(v-for="operation in operations", :key="operation.id")
           option(:value="operation.id") {{ operation.name }}
+    template(v-if="selectedOperationId.length")
+      span.tag(v-for="operation in otherOperations", :key="operation.id")
+        | {{ operation.name }}
+        button.delete.is-small(type="button", :aria-label="`Take out ${operation.name}`", @click="takeOutOperation(operation.id)")
+      .select.is-small(v-if="moreOperations.length")
+        select(aria-label="Add an operation", @change="addOperation")
+          option(disabled selected value="") Add an operation
+          option(v-for="operation in moreOperations", :key="operation.id", :value="operation.id") {{ operation.name }}
 
   //- TOPOLOGY VIEW — full width
   .topo-main-canvas(v-show="selectedOperationId.length")
@@ -2029,7 +2078,7 @@ div
             th Objective
             th Started
         tbody
-          template(v-for="stat in stats", :key="stat.name")
+          template(v-for="stat in stats", :key="stat.id")
             tr
               td.has-text-weight-bold {{ stat.name }}
               td
@@ -2072,6 +2121,7 @@ div
             th Time
             th Name
             th Agent
+            th(v-if="stats.length > 1") Operation
             th Command
         tbody
           tr(v-for="step in steps", :key="step.id")
@@ -2080,6 +2130,7 @@ div
             td.has-text-grey.debrief-time {{ step.finish }}
             td.has-text-weight-bold {{ step.ability.name }}{{ step.cleanup ? ' (cleanup)' : '' }}
             td {{ step.paw }}
+            td(v-if="stats.length > 1") {{ step.operation_name }}
             td
               button.button.is-small.is-dark(type="button", :aria-label="`Show the command of ${step.ability.name}`", @click="showCommand(step.id, step.operation_id, step.ability.name)") Show Command
 
@@ -2102,6 +2153,7 @@ div
               .debrief-ttp-section(v-if="tactic.steps && tactic.steps.length")
                 .debrief-ttp-label Abilities
                 template(v-for="step in tactic.steps", :key="step.operation")
+                  .debrief-ttp-item.has-text-weight-bold(v-if="stats.length > 1") {{ step.operation }}
                   template(v-for="ability in step.abilities", :key="ability")
                     .debrief-ttp-item.has-text-grey {{ ability }}
 

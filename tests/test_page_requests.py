@@ -62,7 +62,7 @@ require('vm').runInThisContext(readFileSync(graphFile, 'utf8'));
 const script = /<script>(.*?)<\\/script>/s.exec(readFileSync(file, 'utf8'))[1].replace(/^import .*$/gm, '').replace('export default', 'return');
 const { data, methods } = new Function(script)();
 const page = { ...data(), ...methods, $api, selectedOperationId: operation };
-const given = { showCommand: [link, '', 'step'], uploadLogo: [{ target: { files: [new File([readFileSync(logo)], 'own.png')] } }] };
+const given = { showCommand: [link, operation, 'step'], uploadLogo: [{ target: { files: [new File([readFileSync(logo)], 'own.png')] } }] };
 const parts = Object.keys(methods).filter((name) => String(methods[name]).includes('$api'));
 (async () => {
   for (const name of parts) {

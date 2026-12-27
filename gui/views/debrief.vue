@@ -747,7 +747,7 @@ export default {
                 this.steps = [];
                 this.stats.forEach((stat) => {
                     stat.chain.forEach((c) => {
-                        this.steps.push({ ...c, operation_name: stat.name });
+                        this.steps.push({ ...c, operation_id: stat.id });
                     });
                 });
 
@@ -823,10 +823,10 @@ export default {
             return 'queued';
         },
 
-        showCommand(id, command, abilityName) {
+        showCommand(id, operationId, abilityName) {
             this.commandAbilityName = abilityName;
             this.commandLinkId = id;
-            this.$api.get(`/api/v2/operations/${encodeURIComponent(this.selectedOperationId)}/links/${encodeURIComponent(id)}/result`).then((data) => {
+            this.$api.get(`/api/v2/operations/${encodeURIComponent(operationId)}/links/${encodeURIComponent(id)}/result`).then((data) => {
                 if (id !== this.commandLinkId) return; // a late answer: somebody has opened another step since
                 if (data.data) {
                     try {
@@ -2013,15 +2013,9 @@ div
 
   .tabs.is-centered.debrief-tabs(v-show="selectedOperationId.length")
     ul.ml-0
-      li(:class="{ 'is-active': activeTab === 'stats' }", @click="activeTab = 'stats'")
+      li(v-for="(name, tab) in { stats: 'Stats', agents: 'Agents', steps: 'Steps', tactics: 'TTPs' }", :key="tab", v-pressable, :class="{ 'is-active': activeTab === tab }", :aria-pressed="activeTab === tab", @click="activeTab = tab")
         a
-          span Stats
-      li(:class="{ 'is-active': activeTab === 'agents' }", @click="activeTab = 'agents'")
-        a
-          span Agents
-      li(:class="{ 'is-active': activeTab === 'tactics' }", @click="activeTab = 'tactics'")
-        a
-          span TTPs
+          span {{ name }}
 
   div.debrief-tab-content(v-show="selectedOperationId.length")
     //- STATS TABLE
@@ -2068,6 +2062,26 @@ div
               td
                 span.tag.is-small(:class="agent.privilege === 'Elevated' ? 'is-danger' : 'is-dark'") {{ agent.privilege }}
               td.has-text-grey {{ agent.exe_name }}
+
+    //- STEPS TABLE
+    .table-container(v-show="activeTab === 'steps'")
+      table.debrief-table
+        thead
+          tr
+            th Status
+            th Time
+            th Name
+            th Agent
+            th Command
+        tbody
+          tr(v-for="step in steps", :key="step.id")
+            td
+              span.tag.is-small(:class="replayStatusTagClass(step.status)") {{ getStatusName(step.status) }}
+            td.has-text-grey.debrief-time {{ step.finish }}
+            td.has-text-weight-bold {{ step.ability.name }}{{ step.cleanup ? ' (cleanup)' : '' }}
+            td {{ step.paw }}
+            td
+              button.button.is-small.is-dark(type="button", :aria-label="`Show the command of ${step.ability.name}`", @click="showCommand(step.id, step.operation_id, step.ability.name)") Show Command
 
     //- TTPs — TACTICS & TECHNIQUES
     div(v-show="activeTab === 'tactics'")

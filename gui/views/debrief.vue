@@ -534,6 +534,7 @@ export default {
         command: '',
         commandOutput: '',
         commandAbilityName: '',
+        commandLinkId: '',
 
         showGraphSettingsModal: false,
         graphOptionLabels: true,
@@ -590,7 +591,6 @@ export default {
   },
   beforeUnmount() {
     clearInterval(this._refreshTimer);
-    if (typeof moveLegend !== 'undefined') window.removeEventListener('resize', moveLegend);
   },
   methods: {
     initPage() {
@@ -616,20 +616,19 @@ export default {
 
         readSections() {
             this.$api.get('/api/v2/plugins/debrief/sections').then((data) => {
+                if (this.hasSections) return; // a late answer to an earlier question: what somebody has chosen since stays
                 this.reportSections = data.data.report_sections;
                 this.hasSections = true;
                 this.initReportSections();
-            }).catch((error) => this.sayOnce("Error getting report sections", error));
+            }).catch((error) => this.hasSections || this.sayOnce("Error getting report sections", error));
         },
 
         readLogos() {
             this.$api.get('/api/v2/plugins/debrief/logos').then((data) => {
-                this.logos = data.data.logos;
+                // Somebody can have uploaded one while the answer was on its way
+                this.logos = [...new Set([...data.data.logos, ...this.logos])];
                 this.hasLogos = true;
-                if (typeof moveLegend !== 'undefined') {
-                  window.addEventListener('resize', moveLegend);
-                }
-            }).catch((error) => this.sayOnce("Error getting logos", error));
+            }).catch((error) => this.hasLogos || this.sayOnce("Error getting logos", error));
         },
 
         // The page asks every few seconds. While no answer comes, one message is enough
@@ -670,8 +669,10 @@ export default {
         },
 
         loadOperation() {
-            if (!this.selectedOperationId.length) return;
-            this.$api.post('/api/v2/plugins/debrief/report', { operations: [this.selectedOperationId] }).then((data) => {
+            const id = this.selectedOperationId;
+            if (!id.length) return;
+            this.$api.post('/api/v2/plugins/debrief/report', { operations: [id] }).then((data) => {
+                if (id !== this.selectedOperationId) return; // a late answer: somebody has chosen another operation since
                 data = data.data;
                 this.stats = data.operations;
                 this.agents = data.agents;
@@ -705,8 +706,8 @@ export default {
                 this.topoStepCounts = {};
                 this.topoShowAll = false;
                 this.replayCursor = -1;
-                this.$api.get(`/api/v2/plugins/debrief/topology?operations=${this.selectedOperationId}`).then((topo) => {
-                    this.topoData = topo.data;
+                this.$api.get(`/api/v2/plugins/debrief/topology?operations=${id}`).then((topo) => {
+                    if (id === this.selectedOperationId) this.topoData = topo.data;
                     // Only C2 visible — press play to start revealing
                 }).catch((error) => {
                     console.error(error);
@@ -721,7 +722,7 @@ export default {
                     });
                 });
 
-                updateReportGraph([this.selectedOperationId]);
+                updateReportGraph([id]);
             }).catch((error) => {
                 toast({
                   message:
@@ -757,7 +758,9 @@ export default {
 
         showCommand(id, command, abilityName) {
             this.commandAbilityName = abilityName;
+            this.commandLinkId = id;
             this.$api.get(`/api/v2/operations/${encodeURIComponent(this.selectedOperationId)}/links/${encodeURIComponent(id)}/result`).then((data) => {
+                if (id !== this.commandLinkId) return; // a late answer: somebody has opened another step since
                 if (data.data) {
                     try {
                         this.command = data.data.link.command;

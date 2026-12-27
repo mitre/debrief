@@ -1,4 +1,5 @@
-"""What the page does when the server refuses or does not answer: it says so, and asks again for what it needs. Runs its methods with node."""
+"""What the page does when the server refuses, or answers late or not at all: it says so, asks again for what it needs, and keeps what somebody has
+chosen in the meantime. Runs its methods with node."""
 import json
 import os
 import re
@@ -19,21 +20,22 @@ const running = new Map(), nothing = () => {};
 globalThis.setInterval = (run) => { running.set(running.size + 1, run); return running.size; };
 globalThis.clearInterval = (number) => running.delete(number);
 globalThis.window = { addEventListener: (_, run) => running.set(run, run), removeEventListener: (_, run) => running.delete(run) };
-globalThis.moveLegend = nothing;
 const element = () => ({ setAttribute: nothing, click: nothing, remove: nothing });
 globalThis.document = { querySelector: () => null, querySelectorAll: () => [], createElement: element, body: { appendChild: nothing } };
 URL.createObjectURL = nothing;
 globalThis.b64DecodeUnicode = (text) => text;
 globalThis.updateReportGraph = globalThis.useDialog = nothing;
 console.error = nothing;
-const DATA = { report_sections: [{ key: 'agents' }], logos: ['a.png'], operations: [], agents: [], ttps: {}, link: { command: 'x' }, result: '{}', filename: 'x' };
+const DATA = {
+  report_sections: [{ key: 'agents' }, { key: 'statistics' }], logos: ['a.png'], operations: [], agents: [], ttps: {}, link: { command: 'x' }, result: '{}', filename: 'x',
+};
 const make = (refuses) => {
   const asked = [], told = [];
   globalThis.toast = ({ message }) => told.push(message);
   const ask = async (address) => {
     asked.push(address);
     if (refuses(address)) throw new Error('refused');
-    return { data: address === '%s' ? [{ id: 'one' }] : DATA };
+    return { data: structuredClone(address === '%s' ? [{ id: 'one' }] : DATA) };
   };
   const component = new Function(script)();
   const page = { ...component.data(), selectedOperationId: 'one', $api: { get: ask, post: ask } };
@@ -44,7 +46,15 @@ const make = (refuses) => {
   return Object.preventExtensions(page); // it draws anew only for what is in its data from the start
 };
 const wait = () => new Promise((done) => setTimeout(done));
-new (async () => {}).constructor('make', 'running', 'wait', process.argv[2])(make, running, wait).then((result) => console.log(JSON.stringify(result)));
+// Keeps each question open until the steps answer it: `open` holds [the question, how to answer it, how to refuse it]
+const hold = (page) => {
+  const open = [];
+  page.$api.get = page.$api.post = (address, body) => new Promise((give, refuse) => open.push([`${address} ${JSON.stringify(body)}`, give, refuse]));
+  return open;
+};
+const stateOf = (page) => JSON.stringify(page, (_, value) => (value instanceof Set ? [...value] : value));
+new (async () => {}).constructor('make', 'running', 'wait', 'hold', 'stateOf', 'DATA', process.argv[2])(make, running, wait, hold, stateOf, DATA)
+  .then((result) => console.log(JSON.stringify(result)));
 """ % OPERATIONS
 
 needs_node = pytest.mark.skipif(not shutil.which('node'), reason='needs node')
@@ -77,7 +87,7 @@ def _open(rounds):
 def test_page_starts_again_when_the_server_answers():
     """It asks for everything that has not come. A list that does not come is named once, until it has come."""
     answered, late = _open('..'), _open('xxxxxx..')
-    assert (answered['told'], answered['lists']) == ([], [1, 1, 1, 1])
+    assert (answered['told'], answered['lists']) == ([], [1, 2, 2, 1])
     assert len(answered['asked'][0]) >= 3 and answered['asked'][1] == [OPERATIONS]
     assert late['asked'] == [answered['asked'][0]] * 7 + [[OPERATIONS]]
     assert late['lists'] == answered['lists']
@@ -95,7 +105,73 @@ def test_page_asks_no_more_after_it_was_left():
       const number = running.size;
       page.leave();
       return [number, running.size];
-    """) == [2, 0]
+    """) == [1, 0]
+
+
+@needs_node
+@pytest.mark.parametrize('early', [True, False], ids=['a logo at once', 'a logo later'])
+@pytest.mark.parametrize('late', ['give', 'refuse'])
+def test_a_late_answer_keeps_what_was_chosen(late, early):
+    """A slow server has two questions about each list before it answers the first. What somebody chooses then is still there after the second."""
+    before, after, told = _run("""
+      const page = make(() => false), upload = () => page.uploadLogo({ target: { files: [new File([], 'own.png')] } });
+      const send = page.$api.post, open = hold(page);
+      page.$api.post = send;
+      page.open();
+      running.forEach((run) => run());
+      const later = open.splice(open.length / 2);
+      if (%(early)s) upload();
+      await wait();
+      open.forEach(([question, give]) => give({ data: structuredClone(question.startsWith('%(operations)s') ? [{ id: 'one' }] : DATA) }));
+      await wait();
+      if (!%(early)s) upload();
+      page.moveReportSectionOrder(0, 1);
+      page.toggleReportSection('agents');
+      await wait();
+      const lists = () => [page.reportSections.map(({ key }) => key), page.activeReportSections, page.logos, page.logoFilename];
+      const before = structuredClone(lists());
+      later.forEach(([question, give, refuse]) => (question.startsWith('%(operations)s') ? null : { give, refuse }.%(late)s({ data: structuredClone(DATA) })));
+      await wait();
+      return [before, lists(), page.told];
+    """ % dict(late=late, early=json.dumps(early), operations=OPERATIONS))
+    assert before == [['agents', 'statistics'], ['statistics'], ['a.png', 'x'], 'x']
+    assert (after, told) == (before, [])
+
+
+@needs_node
+def test_the_last_choice_counts():
+    """Somebody chooses one thing and then another, and the answer about the first comes last. Finds the parts of the page that ask the server."""
+    parts, changed, late = _run("""
+      const choose = {
+        loadOperation: (page, id) => { page.selectedOperationId = id; page.loadOperation(); },
+        showCommand: (page, id) => page.showCommand(id, '', id),
+      };
+      const answer = (questions) => questions.forEach(([question, give]) => give({ data: {
+        ...structuredClone(DATA), operations: [{ name: question, chain: [{ id: question }] }], agents: [question], link: { command: question }, result: JSON.stringify(question),
+      } }));
+      const changed = [];
+      let late = 0;
+      for (const [part, pick] of Object.entries(choose)) {
+        for (let given = 0, earlier = [part]; earlier.length; given += 1) {
+          const page = make(() => false), open = hold(page);
+          pick(page, 'first');
+          for (let count = 0; count < given; count += 1) { answer(open.splice(0)); await wait(); }
+          earlier = open.splice(0);
+          pick(page, 'second');
+          const shown = JSON.stringify(open[0][0]);
+          while (open.length) { answer(open.splice(0)); await wait(); }
+          const before = stateOf(page);
+          answer(earlier);
+          await wait();
+          late += earlier.length;
+          if (stateOf(page) !== before || !before.includes(shown)) changed.push([part, given]);
+        }
+      }
+      return [make(() => false).parts, changed, late];
+    """)
+    others = {'readOperations', 'readSections', 'readLogos', 'uploadLogo', 'downloadPDF', 'downloadJSON'}  # they show nothing that somebody has chosen before
+    assert set(parts) == {'loadOperation', 'showCommand'} | others
+    assert (changed, late) == ([], 3)
 
 
 @needs_node

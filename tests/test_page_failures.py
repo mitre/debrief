@@ -120,7 +120,7 @@ def test_each_failure_is_said():
     failed = {name: messages for name, messages in told.items() if not name.endswith(': every answer')}
     with open(PAGE, encoding='utf-8') as f:
         assert len(failed) == len(re.findall(r'\$api\.\w+\(', f.read())) >= 9
-    assert {name: messages for name, messages in told.items() if bool(messages) != (name in failed)} == {}
+    assert {name: messages for name, messages in told.items() if any(messages) != (name in failed)} == {}
 
 
 @needs_node

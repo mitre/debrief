@@ -114,8 +114,7 @@ div.d3-tooltip {
 .topo-svg {
     display: block;
     margin: 0 auto;
-    min-width: var(--map-width);
-    width: min(100%, 1.2 * var(--map-width), (var(--size-graph) - 1rem) * var(--map-shape));
+    width: max(var(--map-width), min(100%, 1.2 * var(--map-width), (var(--size-graph) - 1rem) * var(--map-shape)));
     height: auto;
 }
 

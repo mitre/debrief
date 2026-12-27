@@ -139,7 +139,9 @@ def test_the_map_of_the_report_hides_the_lines_behind_the_names():
       let shown;
       const make = (tag) => ({ tag, set: {}, setAttribute(name, value) { this.set[name] = value; } });
       const texts = [];
-      const text = (words) => ({ ...make('text'), words, papers: [], getBBox: () => ({ x: -1, y: 2, width: words.length, height: 4 }), before(paper) { this.papers.push(paper); } });
+      const text = (words) => ({
+        ...make('text'), words, papers: [], getBBox: () => ({ x: -1, y: 2, width: words.length, height: 4 }), before(paper) { this.papers.push(paper); },
+      });
       const picture = () => {
         shown = map.topoHosts.map(({ shownName, shownAddress }) => [shownName, shownAddress]);
         texts.push(...shown.map((words) => words.filter(Boolean).map(text)));

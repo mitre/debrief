@@ -1,7 +1,7 @@
 // @ts-check
 const { test, expect } = require('@playwright/test');
 
-const PLUGIN_ROUTE = '/#/plugins/debrief';
+const PLUGIN_ROUTE = 'plugins/debrief'; // the page, below the address of Caldera
 
 // ---------------------------------------------------------------------------
 // Shared mock data
@@ -17,6 +17,7 @@ const MOCK_REPORT = {
   agents: [MOCK_AGENT],
   operations: [
     {
+      id: 'op-001',
       name: 'Test Operation Alpha',
       state: 'finished',
       planner: { name: 'atomic' },
@@ -26,11 +27,26 @@ const MOCK_REPORT = {
         MOCK_AGENT,
       ],
       chain: [
-        { id: 'link-1', status: 0, finish: '2025-01-01 00:01:00', ability: { name: 'whoami' }, paw: 'abc123', command: 'd2hvYW1p' },
+        {
+          id: 'link-1', status: 0, finish: '2025-01-01 00:01:00', paw: 'abc123', command: 'd2hvYW1p', cleanup: 0,
+          ability: { name: 'whoami', tactic: 'discovery', technique_name: 'System Owner/User Discovery' },
+        },
       ],
     },
   ],
   ttps: {},
+};
+
+const MOCK_TOPOLOGY = {
+  subnets: [{ cidr: '192.0.2.0/24', hosts: ['abc123'] }],
+  hosts: {
+    c2: { id: 'c2', hostname: 'C2 Server', ips: ['http://192.0.2.200:8888'], platform: 'server', compromised: true },
+    abc123: { id: 'abc123', agent_paw: 'abc123', hostname: 'workstation1', ips: ['192.0.2.10'], platform: 'windows', compromised: true },
+  },
+  edges: [{ source: 'c2', target: 'abc123' }],
+  steps_by_host: { abc123: [{ id: 'link-1', ability_name: 'whoami', tactic: 'discovery', status: 0, command: 'd2hvYW1p' }] },
+  replay_sequence: [{ paw: 'abc123', step: { id: 'link-1', status: 0 }, index: 0 }],
+  path_to_c2: { abc123: ['abc123', 'c2'] },
 };
 
 const MOCK_SECTIONS = {
@@ -65,6 +81,8 @@ async function mockDebriefRoutes(page, overrides = {}) {
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_REPORT) }),
     '**/api/v2/plugins/debrief/graph**': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ nodes: [], links: [] }) }),
+    '**/api/v2/plugins/debrief/topology**': (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_TOPOLOGY) }),
     '**/api/v2/plugins/debrief/sections': (route) =>
       route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(MOCK_SECTIONS) }),
     '**/api/v2/plugins/debrief/logos': (route) =>
@@ -104,11 +122,6 @@ test.describe('Debrief plugin page load', () => {
     await expect(page.locator('text=Campaign Analytics')).toBeVisible({ timeout: 15_000 });
   });
 
-  test('should render Graph Settings button', async ({ page }) => {
-    await navigateToDebrief(page);
-    await expect(page.locator('button', { hasText: 'Graph Settings' })).toBeVisible({ timeout: 15_000 });
-  });
-
   test('should render Download PDF Report button', async ({ page }) => {
     await navigateToDebrief(page);
     await expect(page.locator('button', { hasText: 'Download PDF Report' })).toBeVisible({ timeout: 15_000 });
@@ -138,13 +151,12 @@ test.describe('Debrief operation selection', () => {
     await navigateToDebrief(page);
     await expect(page.locator('button', { hasText: 'Download PDF Report' })).toBeDisabled({ timeout: 15_000 });
     await expect(page.locator('button', { hasText: 'Download Operation JSON' })).toBeDisabled();
-    await expect(page.locator('button', { hasText: 'Graph Settings' })).toBeDisabled();
   });
 
   test('operations dropdown should populate from API', async ({ page }) => {
     await mockDebriefRoutes(page);
     await navigateToDebrief(page);
-    const options = page.locator('select option');
+    const options = page.locator('select[aria-label="Operation"] option');
     // 1 disabled placeholder + 2 mock operations
     await expect(options).toHaveCount(3, { timeout: 15_000 });
   });
@@ -164,7 +176,7 @@ test.describe('Debrief operation selection', () => {
 });
 
 // ===========================================================================
-// 3. Report section display (tabs: stats, agents, steps, tactics, facts)
+// 3. Report section display (tabs: stats, agents, steps, TTPs, facts)
 // ===========================================================================
 test.describe('Debrief report section display', () => {
   test('should show tabs when an operation is selected', async ({ page }) => {
@@ -172,11 +184,11 @@ test.describe('Debrief report section display', () => {
     await navigateToDebrief(page);
     await selectFirstOperation(page);
 
-    await expect(page.locator('a', { hasText: 'Stats' })).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('a', { hasText: 'Agents' })).toBeVisible();
-    await expect(page.locator('a', { hasText: 'Steps' })).toBeVisible();
-    await expect(page.locator('a', { hasText: 'Tactics & Techniques' })).toBeVisible();
-    await expect(page.locator('a', { hasText: 'Fact Graph' })).toBeVisible();
+    await expect(page.locator('.debrief-tabs a', { hasText: 'Stats' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.debrief-tabs a', { hasText: 'Agents' })).toBeVisible();
+    await expect(page.locator('.debrief-tabs a', { hasText: 'Steps' })).toBeVisible();
+    await expect(page.locator('.debrief-tabs a', { hasText: 'TTPs' })).toBeVisible();
+    await expect(page.locator('.debrief-tabs a', { hasText: 'Facts' })).toBeVisible();
   });
 
   test('Stats tab should show operation statistics table headers', async ({ page }) => {
@@ -184,11 +196,11 @@ test.describe('Debrief report section display', () => {
     await navigateToDebrief(page);
     await selectFirstOperation(page);
 
-    await expect(page.locator('th', { hasText: 'Name' }).first()).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('th', { hasText: 'State' }).first()).toBeVisible();
-    await expect(page.locator('th', { hasText: 'Planner' }).first()).toBeVisible();
-    await expect(page.locator('th', { hasText: 'Objective' }).first()).toBeVisible();
-    await expect(page.locator('th', { hasText: 'Time' }).first()).toBeVisible();
+    await expect(page.locator('.debrief-table th', { hasText: 'Name' }).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('.debrief-table th', { hasText: 'State' }).first()).toBeVisible();
+    await expect(page.locator('.debrief-table th', { hasText: 'Planner' }).first()).toBeVisible();
+    await expect(page.locator('.debrief-table th', { hasText: 'Objective' }).first()).toBeVisible();
+    await expect(page.locator('.debrief-table th', { hasText: 'Started' }).first()).toBeVisible();
   });
 });
 
@@ -276,57 +288,32 @@ test.describe('Debrief JSON export', () => {
 });
 
 // ===========================================================================
-// 6. D3 graph rendering
+// 6. The map of the network
 // ===========================================================================
-test.describe('Debrief D3 graph rendering', () => {
-  test('should have SVG containers for all graph types', async ({ page }) => {
-    await navigateToDebrief(page);
-    await expect(page.locator('#debrief-steps-svg')).toBeAttached({ timeout: 15_000 });
-    await expect(page.locator('#debrief-attackpath-svg')).toBeAttached();
-    await expect(page.locator('#debrief-tactic-svg')).toBeAttached();
-    await expect(page.locator('#debrief-technique-svg')).toBeAttached();
-  });
-
-  test('should have graph type selector with all options', async ({ page }) => {
-    await navigateToDebrief(page);
-    const graphSelect = page.locator('select', { has: page.locator('option[value="attackpath"]') });
-    await expect(graphSelect).toBeAttached({ timeout: 15_000 });
-    await expect(page.locator('option[value="steps"]')).toBeAttached();
-    await expect(page.locator('option[value="tactic"]')).toBeAttached();
-    await expect(page.locator('option[value="technique"]')).toBeAttached();
-  });
-
-  test('should have fact graph SVG container', async ({ page }) => {
-    await navigateToDebrief(page);
-    await expect(page.locator('#debrief-fact-svg')).toBeAttached({ timeout: 15_000 });
-  });
-
-  test('should have playback control buttons', async ({ page }) => {
-    await navigateToDebrief(page);
-    // Playback buttons: fast-backward, backward, play/pause, forward, fast-forward, plus legend toggle
-    const buttons = page.locator('#debrief-graph .buttons button');
-    await expect(buttons).toHaveCount(6, { timeout: 15_000 });
-  });
-
-  test('should have a legend toggle button', async ({ page }) => {
-    await navigateToDebrief(page);
-    const legendBtn = page.locator('button', { hasText: /Legend/ });
-    await expect(legendBtn).toBeAttached({ timeout: 15_000 });
-  });
-
-  test('graph settings modal should show display options', async ({ page }) => {
+test.describe('Debrief map', () => {
+  test('should have the buttons of the replay', async ({ page }) => {
     await mockDebriefRoutes(page);
     await navigateToDebrief(page);
     await selectFirstOperation(page);
 
-    await page.locator('button', { hasText: 'Graph Settings' }).click();
-    await expect(page.locator('.modal.is-active')).toBeVisible({ timeout: 5_000 });
-    await expect(page.locator('text=Display Options')).toBeVisible();
-    await expect(page.locator('text=Show labels')).toBeVisible();
-    await expect(page.locator('text=Show icons')).toBeVisible();
-    await expect(page.locator('text=Data Options')).toBeVisible();
-    await expect(page.locator('text=Show operation steps')).toBeVisible();
-    await expect(page.locator('text=Show steps as tactics')).toBeVisible();
+    // Playback buttons: fast-backward, backward, play/pause, forward, fast-forward
+    await expect(page.locator('.topo-controls button')).toHaveCount(5, { timeout: 15_000 });
+  });
+
+  test('a host opens its steps with the mouse and with the keyboard', async ({ page }) => {
+    await mockDebriefRoutes(page);
+    await navigateToDebrief(page);
+    await selectFirstOperation(page);
+    await page.locator('.topo-controls button').last().click();
+
+    const host = page.locator('.topo-host', { hasText: 'workstation1' });
+    const panel = page.locator('.topo-detail');
+    await host.click();
+    await expect(panel).toContainText('whoami', { timeout: 5_000 });
+    await panel.locator('.delete').click();
+    await expect(panel).toHaveCount(0);
+    await host.press('Enter');
+    await expect(panel).toContainText('whoami');
   });
 });
 

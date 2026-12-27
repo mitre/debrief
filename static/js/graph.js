@@ -86,6 +86,7 @@ function apiV2(requestType, endpoint, body = null, jsonRequest = true) {
 function getImages() {
     for (let key in global().GRAPH_IMAGE_URLS) {
         fetch(global().GRAPH_IMAGE_URLS[key]).then((data) => {
+            if (!data.ok) throw new Error(`The picture ${key} could not be read: ${data.status}`);
             return data.text();
         }).then((svg) => {
             let parser = new DOMParser();
@@ -94,7 +95,7 @@ function getImages() {
             child.id = key + '-img';
             child.classList.add('svg-icon');
             document.getElementById('images').append(child);
-        });
+        }).catch((error) => console.error(error));
     }
 }
 
@@ -463,7 +464,8 @@ function cloneImgIcon(d) {
             c = document.getElementById(`${CSS.escape(d.type)}-img`).cloneNode(true);
         }
     } catch {
-        c = document.getElementById('#unknown-img').cloneNode(true);
+        // A picture that is not there is left empty, and the rest of the graph is drawn
+        c = document.getElementById('unknown-img')?.cloneNode(true) ?? document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     }
     return c;
 }

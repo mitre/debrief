@@ -1,4 +1,5 @@
 """The script of the page asks the server for the graphs that the page shows, and for no other. Runs the script with node."""
+import json
 import os
 import re
 import shutil
@@ -42,3 +43,42 @@ def test_page_asks_for_the_graphs_it_shows():
     assert done.stderr == ''
     assert len(shown) >= MIN_GRAPHS
     assert sorted(done.stdout.split()) == sorted(shown)
+
+
+# Stands in for the browser. Some pictures are not there, in several ways. Prints the icons that the page then has, the errors that nobody
+# took care of, and the kind of the icon for each thing that a graph can hold.
+PICTURES = """
+const { readFileSync } = require('fs');
+const icons = {}, lost = [];
+const node = (tag) => ({ tag, classList: { add() {} }, cloneNode() { return { tag: this.tag }; } });
+process.on('unhandledRejection', (error) => lost.push(String(error)));
+console.error = () => {};
+global.CSS = { escape: (text) => text };
+global.document = { getElementById: (id) => (id === 'images' ? { append(icon) { icons[icon.id] = icon; } } : icons[id] ?? null), createElementNS: (_, tag) => node(tag) };
+global.DOMParser = class { parseFromString(text) { return { body: { firstChild: text.startsWith('<svg') ? node('picture') : node('an error') } }; } };
+const missing = process.argv.slice(2);
+global.fetch = async (address) => {
+  if (!missing.some((name) => address.endsWith(`/${name}.svg`))) return { ok: true, text: async () => '<svg/>' };
+  if (missing.indexOf(address.split('/').pop().replace('.svg', '')) % 2) throw new TypeError('no answer');
+  return { ok: false, status: 404, text: async () => '404: Not Found' };
+};
+require('vm').runInThisContext(readFileSync(process.argv[1], 'utf8'));
+(async () => {
+  getImages();
+  await new Promise((done) => setTimeout(done, 20));
+  const drawn = Object.keys(global().GRAPH_IMAGE_URLS).flatMap((name) => [{ type: name, img: name }, { type: name, img: 'nobody has this' }, { type: 'nor this', img: name }])
+    .map((thing) => cloneImgIcon(thing).tag);
+  console.log(JSON.stringify({ icons: Object.values(icons).map(({ tag }) => tag), lost, drawn }));
+})();
+"""
+
+
+@pytest.mark.skipif(not shutil.which('node'), reason='needs node')
+@pytest.mark.parametrize('missing', [[], ['linux', 'windows'], ['unknown'], ['unknown', 'linux', 'star', 'link']], ids=lambda names: ', '.join(names) or 'none')
+def test_a_missing_picture_stops_no_graph(missing):
+    """Each thing gets its picture, or the one for unknown things, or an empty one."""
+    done = subprocess.run(['node', '-e', PICTURES, os.path.join(SCRIPTS, 'graph.js'), *missing], capture_output=True, text=True, timeout=60)
+    assert done.stderr == ''
+    page = json.loads(done.stdout)
+    assert page['lost'] == [] and set(page['icons']) == {'picture'}
+    assert set(page['drawn']) == ({'picture', 'svg'} if 'unknown' in missing else {'picture'})

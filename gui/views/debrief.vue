@@ -115,8 +115,7 @@ div.d3-tooltip {
     display: block;
     margin: 0 auto;
     min-width: var(--map-width);
-    width: min(1.2 * var(--map-width), (var(--size-graph) - 1rem) * var(--map-shape));
-    max-width: 100%;
+    width: min(100%, 1.2 * var(--map-width), (var(--size-graph) - 1rem) * var(--map-shape));
     height: auto;
 }
 
@@ -307,6 +306,9 @@ div.d3-tooltip {
 }
 
 .topo-detail .tag {
+    max-width: 100%;
+    height: auto;
+    min-height: 2em;
     white-space: normal;
 }
 

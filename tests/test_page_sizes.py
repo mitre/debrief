@@ -8,6 +8,8 @@ import pytest
 PAGES = sorted((Path(__file__).resolve().parents[1] / 'gui' / 'views').glob('*.vue'))
 # A line of pug: a tag with its classes, its attributes, also when they stand on several lines, and its text. Or only more text, after "| ".
 LINE = re.compile(r'^( *)(?:(?=[\w.#])((?:[a-z][\w-]*)?(?:[.#][\w-]+)*)(?:\(((?:[^()"]|"[^"]*")*)\))?|\|)(.*)$', re.MULTILINE)
+# Texts of the page itself, or numbers
+OWN_TEXTS = ('{{ name }}', 'Step {{ Math.max(', 'Steps ({{ topoHostSteps.length }})', '{{ `Standard ')
 
 each_page = pytest.mark.parametrize('page', PAGES, ids=lambda page: page.name)
 
@@ -54,6 +56,21 @@ def test_a_choice_keeps_the_width_that_magma_gives_it(page):
     choices = [parts for parts, _ in _read(page) if '.select' in parts[-1]]
     assert len(choices) >= 3
     assert [parts[-1] for parts in choices for name in ('width', 'max-width') if _find(rules, parts, name)] == []
+
+
+@each_page
+def test_a_long_word_breaks(page):
+    """Else it pushes the page sideways, or its end is cut off. In a list to choose from and on the map the browser or the script takes care of it."""
+    rules, stiff, texts = list(_rules(page)), [], 0
+    for parts, text in _read(page):
+        if '{{' not in text or text.startswith(OWN_TEXTS) or {'option', 'text'} & parts[-1]:
+            continue
+        texts += 1
+        wrap = next(filter(None, (_find(rules, parts[:end], 'overflow-wrap') for end in range(len(parts), 0, -1))), None)
+        if wrap not in ('anywhere', 'break-word'):
+            stiff.append(text)
+    assert texts >= 40
+    assert stiff == []
 
 
 @pytest.mark.parametrize('selector, is_meant', [

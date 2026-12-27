@@ -93,6 +93,19 @@ div.d3-tooltip {
     max-width: 100%;
 }
 
+/* A name without a blank can be longer than its line */
+.debrief-names,
+.debrief-ttp-label,
+.debrief-ttp-header,
+.modal-card-title {
+    overflow-wrap: anywhere;
+}
+
+/* The title of a window gets no wider than the window */
+.modal-card-title {
+    flex-shrink: 1;
+}
+
 /* ==================== TOPOLOGY REPLAY ==================== */
 
 .topo-controls {
@@ -1982,7 +1995,7 @@ div
   .topo-main-canvas(v-show="selectedOperationId.length")
         //- Operation title
         .has-text-centered.mb-2(v-if="selectedOperationId.length")
-          strong.has-text-grey {{ topoOperationName }}
+          strong.has-text-grey.debrief-names {{ topoOperationName }}
 
         //- Replay controls (integrated here, not in a separate tab)
         .topo-controls.mb-2

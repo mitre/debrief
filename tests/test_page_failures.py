@@ -28,6 +28,7 @@ globalThis.updateReportGraph = globalThis.useDialog = nothing;
 console.error = nothing;
 const DATA = {
   report_sections: [{ key: 'agents' }, { key: 'statistics' }], logos: ['a.png'], operations: [], agents: [], ttps: {}, link: { command: 'x' }, result: '{}', filename: 'x',
+  nodes: [], links: [],
 };
 const make = (refuses) => {
   const asked = [], told = [];
@@ -149,6 +150,7 @@ def test_the_last_choice_counts():
       };
       const answer = (questions) => questions.forEach(([question, give]) => give({ data: {
         ...structuredClone(DATA), operations: [{ name: question, chain: [{ id: question }] }], agents: [question], link: { command: question }, result: JSON.stringify(question),
+        nodes: [{ id: 'one', name: question }, { id: 1, type: 'fact', operation: 'one' }],
       } }));
       const changed = [];
       let late = 0;
@@ -173,7 +175,7 @@ def test_the_last_choice_counts():
     others = {'readOperations', 'readSections', 'readLogos', 'downloadPDF', 'downloadJSON'}  # they show nothing that somebody has chosen before
     # uploadLogo also fills the list of the logos, see test_a_late_upload_keeps_the_logo_chosen_since
     assert set(parts) == {'loadOperation', 'showCommand', 'uploadLogo'} | others
-    assert (changed, late) == ([], 5)
+    assert (changed, late) == ([], 7)
 
 
 @needs_node

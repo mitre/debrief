@@ -472,6 +472,11 @@ div.d3-tooltip {
     vertical-align: middle;
 }
 
+/* The name of a fact is one long word */
+.debrief-table .debrief-fact {
+    max-width: var(--size-field);
+}
+
 .debrief-table .debrief-time {
     white-space: nowrap;
 }
@@ -609,6 +614,7 @@ export default {
         agents: [],
         steps: [],
         tacticsAndTechniques: [],
+        facts: null, // until the answer is here
 
         showCommandModal: false,
         command: '',
@@ -824,6 +830,22 @@ export default {
                     });
                 });
 
+                this.facts = null;
+                this.$api.get(`/api/v2/plugins/debrief/graph?type=fact&operations=${ids.join()}`).then((graph) => {
+                    if (!isLate()) this.facts = this.readFacts(graph.data);
+                }).catch((error) => {
+                    console.error(error);
+                    toast({
+                      message:
+                      "Error loading the facts",
+                      type: "is-danger",
+                      dismissible: true,
+                      pauseOnHover: true,
+                      duration: 2000,
+                      position: "bottom-right",
+                    });
+                });
+
                 updateReportGraph(ids);
             }).catch((error) => {
                 toast({
@@ -837,6 +859,16 @@ export default {
                 });
                 console.error(error);
             })
+        },
+
+        // The facts of the graph, each with the facts that it leads to and the name of its operation
+        readFacts({ nodes, links }) {
+            const known = new Map(nodes.map((node) => [node.id, node]));
+            const targets = new Map(nodes.map(({ id }) => [id, []]));
+            links.forEach(({ source, target, edge }) => targets.get(source).push({ edge, fact: known.get(target) }));
+            return nodes.filter(({ type }) => type === 'fact').map((fact) => (
+                { ...fact, leadsTo: targets.get(fact.id), operation_name: known.get(fact.operation).name }
+            ));
         },
 
         getStatusName(status) {
@@ -2062,7 +2094,7 @@ div
 
   .tabs.is-centered.debrief-tabs(v-show="selectedOperationId.length")
     ul.ml-0
-      li(v-for="(name, tab) in { stats: 'Stats', agents: 'Agents', steps: 'Steps', tactics: 'TTPs' }", :key="tab", v-pressable, :class="{ 'is-active': activeTab === tab }", :aria-pressed="activeTab === tab", @click="activeTab = tab")
+      li(v-for="(name, tab) in { stats: 'Stats', agents: 'Agents', steps: 'Steps', tactics: 'TTPs', facts: 'Facts' }", :key="tab", v-pressable, :class="{ 'is-active': activeTab === tab }", :aria-pressed="activeTab === tab", @click="activeTab = tab")
         a
           span {{ name }}
 
@@ -2156,6 +2188,29 @@ div
                   .debrief-ttp-item.has-text-weight-bold(v-if="stats.length > 1") {{ step.operation }}
                   template(v-for="ability in step.abilities", :key="ability")
                     .debrief-ttp-item.has-text-grey {{ ability }}
+
+    //- FACTS TABLE
+    .table-container(v-show="activeTab === 'facts'")
+      p.has-text-centered.has-text-grey.py-4(v-if="!facts") Waiting for the facts...
+      p.has-text-centered.has-text-grey.py-4(v-else-if="!facts.length") No facts
+      table.debrief-table(v-else)
+        thead
+          tr
+            th Fact
+            th Value
+            th Found By
+            th Leads To
+            th(v-if="stats.length > 1") Operation
+        tbody
+          tr(v-for="fact in facts", :key="fact.id")
+            td.debrief-fact.has-text-weight-bold {{ fact.name }}
+            td {{ fact.attrs.value }}
+            td {{ fact.attrs.collected_by.join(', ') || 'Given' }}
+            td.debrief-fact
+              div(v-for="{ edge, fact: target } in fact.leadsTo", :key="`${edge} ${target.id}`")
+                span.has-text-grey {{ edge }}
+                | {{ ` ${target.name}: ${target.attrs.value}` }}
+            td(v-if="stats.length > 1") {{ fact.operation_name }}
 
   .modal(v-bind:class="{ 'is-active': showCommandModal }")
     .modal-background(@click="showCommandModal = false")

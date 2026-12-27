@@ -324,7 +324,7 @@ class TestBuildFactD3:
         mock_services['data_svc'].locate.return_value = [op]
         result = await svc.build_fact_d3(['op-1'])
         rel_links = [l for l in result['links'] if l['type'] == 'relationship']
-        assert len(rel_links) >= 1
+        assert 'has_password' in [l.get('edge') for l in rel_links]
 
     @pytest.mark.asyncio
     async def test_relationship_of_a_fact_that_is_gone(self, mock_services, make_operation, make_fact, make_source):

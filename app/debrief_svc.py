@@ -128,7 +128,7 @@ class DebriefService(BaseService):
                 if relationship.edge and relationship.target and relationship.target.value:
                     d3_link = dict(source=id_store.get('fact' + relationship.source.unique),
                                    target=id_store.get('fact' + relationship.target.unique),
-                                   type='relationship')
+                                   type='relationship', edge=relationship.edge)
                     # Caldera keeps the relationship of a fact that is deleted or has the score 0
                     if d3_link['source'] in node_ids and d3_link['target'] in node_ids:
                         op_links.append(d3_link)

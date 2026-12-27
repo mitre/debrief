@@ -5,7 +5,11 @@ import re
 import shutil
 import subprocess
 
+from types import SimpleNamespace
+
 import pytest
+
+from plugins.debrief.app.debrief_svc import DebriefService
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PAGE = os.path.join(PLUGIN, 'gui', 'views', 'debrief.vue')
@@ -22,12 +26,13 @@ const chosen = (ids) => operations.filter(({ id }) => ids.includes(id));
 const answer = (address, body) => {
   if (address.endsWith('/report')) return { operations: chosen(body.operations), agents: [], ttps: {} };
   if (address.endsWith('/result')) return { link: { command: 'x' }, result: '{}' };
-  return {};
+  return address.includes('type=fact') ? graph : {};
 };
 const ask = async (address, body) => {
   asked.push(body ? `${address} ${body.operations}` : address);
   return { data: structuredClone(answer(address, body)) };
 };
+const graph = JSON.parse(process.argv[4] ?? 'null');
 const component = new Function(script)();
 const page = { ...component.data(), ...component.methods, $api: { get: ask, post: ask }, operations };
 for (const [name, get] of Object.entries(component.computed)) Object.defineProperty(page, name, { get });
@@ -48,8 +53,9 @@ def _operation(name, chain):
     return dict(id=name, name=name, chain=chain)
 
 
-def _run(operations, steps):
-    done = subprocess.run(['node', '-e', RUN, PAGE, json.dumps(operations), steps], capture_output=True, text=True, timeout=60)
+def _run(operations, steps, graph=None):
+    done = subprocess.run(['node', '-e', RUN, PAGE, json.dumps(operations), steps, json.dumps(graph or dict(nodes=[], links=[]), default=str)],
+                          capture_output=True, text=True, timeout=60)
     assert done.stderr == '', done.stderr
     return json.loads(done.stdout)
 
@@ -95,7 +101,8 @@ def test_several_operations_are_shown_together():
     asked, names, steps, left, alone = _run(operations, """
       const parts = Object.keys(page).filter((name) => typeof page[name] === 'function' && /operations(=\\${|'?: )/.test(page[name]) && String(page[name]).includes('$api'));
       URL.createObjectURL = () => {};
-      globalThis.document = { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({ setAttribute() {}, click() {}, remove() {} }), body: { appendChild() {} } };
+      const element = () => ({ setAttribute() {}, click() {}, remove() {} });
+      globalThis.document = { querySelector: () => null, querySelectorAll: () => [], createElement: element, body: { appendChild() {} } };
       const target = { value: 'three' };
       page.selectedOperationId = 'one';
       page.addOperation({ target });
@@ -126,3 +133,29 @@ def test_several_operations_are_shown_together():
 def _changes_the_selected_operation():
     with open(PAGE, encoding='utf-8') as f:
         return re.search(r'select\(v-model="selectedOperationId"[^)]*@change="([^"]*)"', f.read())[1]
+
+
+@needs_node
+async def test_the_facts_say_what_the_graph_said(mock_services, make_operation, make_fact, make_source):
+    """Every fact of the real answer is in the list, with its value, who found it, each relationship and its operation, also when two operations
+    know the same fact."""
+    user, password = make_fact(trait='host.user.name', value='svc-web', unique='f1'), make_fact(trait='host.user.password', value='x', unique='f2', collected_by=['paw'])
+    known = {name: make_operation(name=f'{name} name', op_id=name, facts=facts, source=make_source(facts=[user]), relationships=relationships)
+             for name, facts, relationships in (('one', [user, password], [SimpleNamespace(edge='has_password', source=user, target=password)]), ('two', [user], []))}
+    mock_services['data_svc'].locate.side_effect = lambda _, match: [known[match['id']]]
+    graph = await DebriefService(mock_services).build_fact_d3(list(known))
+
+    facts = _run([_operation(name, []) for name in known], """
+      page.selectedOperationId = 'one';
+      page.addOperation({ target: { value: 'two' } });
+      await wait();
+      await wait();
+      return page.facts.map(({ name, attrs, leadsTo, operation_name }) => (
+        [name, attrs.value, attrs.collected_by, leadsTo.map(({ edge, fact }) => [edge, fact.name, fact.attrs.value]), operation_name]
+      ));
+    """, graph)
+    assert facts == [
+        ['host.user.name', 'svc-web', [], [['has_password', 'host.user.password', 'x']], 'one name'],
+        ['host.user.password', 'x', ['paw'], [], 'one name'],
+        ['host.user.name', 'svc-web', [], [], 'two name'],
+    ]

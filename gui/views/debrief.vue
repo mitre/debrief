@@ -542,9 +542,12 @@ export default {
         showReportModal: false,
         reportSections: [],
         activeReportSections: [],
+        hasSections: false,
         useCustomLogo: false,
         logoFilename: '',
         logos: [],
+        hasLogos: false,
+        saidFailures: new Set(),
 
         selectedGraphType: 'attackpath',
         nodesOrderedByTime: {},
@@ -581,63 +584,62 @@ export default {
   created() {
     this.initPage();
   },
+  beforeUnmount() {
+    clearInterval(this._refreshTimer);
+    if (typeof moveLegend !== 'undefined') window.removeEventListener('resize', moveLegend);
+  },
   methods: {
     initPage() {
-            this.$api.get('/api/v2/plugins/debrief/sections').then((data) => {
-                this.reportSections = data.data.report_sections;
-            }).catch((error) => {
-                console.error(error);
-                toast({
-                  message:
-                  "Error getting report sections",
-                  type: "is-danger",
-                  dismissible: true,
-                  pauseOnHover: true,
-                  duration: 2000,
-                  position: "bottom-right",
-                });
-            });
+            // What does not come now is asked for again: the server may only be starting
+            this._refreshTimer = setInterval(() => this.readLists(), 5000);
+            this.readLists();
+        },
+
+        // The operations change while the page is open. The sections and the logos are asked for until they have come
+        readLists() {
+            this.readOperations();
+            if (!this.hasSections) this.readSections();
+            if (!this.hasLogos) this.readLogos();
+        },
+
+        readOperations() {
+            const failure = "Error getting operations";
             this.$api.get('/api/v2/operations').then((operations) => {
                 this.operations = operations.data;
+                this.saidFailures.delete(failure);
+            }).catch((error) => this.sayOnce(failure, error));
+        },
+
+        readSections() {
+            this.$api.get('/api/v2/plugins/debrief/sections').then((data) => {
+                this.reportSections = data.data.report_sections;
+                this.hasSections = true;
                 this.initReportSections();
-                return this.$api.get('/api/v2/plugins/debrief/logos');
-            }).then(async (data) => {
+            }).catch((error) => this.sayOnce("Error getting report sections", error));
+        },
+
+        readLogos() {
+            this.$api.get('/api/v2/plugins/debrief/logos').then((data) => {
                 this.logos = data.data.logos;
+                this.hasLogos = true;
                 if (typeof moveLegend !== 'undefined') {
                   window.addEventListener('resize', moveLegend);
                 }
-
-                // Refresh operations periodically, with backoff on failure
-                if (!this._refreshTimer) {
-                  this._refreshFailCount = 0;
-                  this._refreshTimer = setInterval(() => {
-                    this.refreshOperations();
-                  }, 5000);
-                }
-            }).catch((error) => {
-                console.error(error);
-                toast({
-                  message:
-                  "Error getting operations",
-                  type: "is-danger",
-                  dismissible: true,
-                  pauseOnHover: true,
-                  duration: 2000,
-                  position: "bottom-right",
-                });
-            });
+            }).catch((error) => this.sayOnce("Error getting logos", error));
         },
 
-        refreshOperations() {
-          this.$api.get('/api/v2/operations').then((operations) => {
-                this.operations = operations.data;
-                this._refreshFailCount = 0;
-            }).catch(() => {
-                this._refreshFailCount = (this._refreshFailCount || 0) + 1;
-                if (this._refreshFailCount > 3 && this._refreshTimer) {
-                    clearInterval(this._refreshTimer);
-                    this._refreshTimer = null;
-                }
+        // The page asks every few seconds. While no answer comes, one message is enough
+        sayOnce(message, error) {
+            console.error(error);
+            if (this.saidFailures.has(message)) return;
+            this.saidFailures.add(message);
+            toast({
+              message,
+              type: "is-danger",
+              dismissible: true,
+              pauseOnHover: true,
+              duration: 2000,
+              position: "bottom-right",
             });
         },
 
@@ -702,7 +704,18 @@ export default {
                 this.$api.get(`/api/v2/plugins/debrief/topology?operations=${this.selectedOperationId}`).then((topo) => {
                     this.topoData = topo.data;
                     // Only C2 visible — press play to start revealing
-                }).catch((err) => console.error('Topology load failed:', err));
+                }).catch((error) => {
+                    console.error(error);
+                    toast({
+                      message:
+                      "Error loading the network map",
+                      type: "is-danger",
+                      dismissible: true,
+                      pauseOnHover: true,
+                      duration: 2000,
+                      position: "bottom-right",
+                    });
+                });
 
                 updateReportGraph([this.selectedOperationId]);
             }).catch((error) => {
@@ -763,6 +776,17 @@ export default {
                     this.commandOutput = '';
                 }
                 this.showCommandModal = true;
+            }).catch((error) => {
+                console.error(error);
+                toast({
+                  message:
+                  "Error getting command and/or command results.",
+                  type: "is-danger",
+                  dismissible: true,
+                  pauseOnHover: true,
+                  duration: 2000,
+                  position: "bottom-right",
+                });
             });
         },
 

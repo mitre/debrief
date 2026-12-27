@@ -11,11 +11,10 @@ TAG = re.compile(r'^( *)(?=[\w.#])((?:[a-z][\w-]*)?(?:[.#][\w-]+)*)(?:\(((?:[^()
 ATTRIBUTE = re.compile(r'([:@\w.-]+)(?:="([^"]*)")?')
 # A browser takes these with the keyboard by itself
 KEYBOARD = ('button', 'input', 'select', 'textarea', 'summary')
-# These still need a mouse: a computer and its steps on the map, the three tabs, and the order of the sections. Take out what is repaired
+# These still need a mouse: a computer and its steps on the map, and the three tabs. Take out what is repaired
 MOUSE_ONLY = [
     'topoSelectHost(host)', 'topoExpandedStep = (topoExpandedStep === step.id ? null : step.id)',
     "activeTab = 'stats'", "activeTab = 'agents'", "activeTab = 'tactics'",
-    'moveReportSectionOrder(index, index - 1)', 'moveReportSectionOrder(index, index + 1)',
 ]
 
 each_page = pytest.mark.parametrize('page', PAGES, ids=lambda page: page.name)

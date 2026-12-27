@@ -31,7 +31,8 @@ caption {
     display: none;
 }
 
-svg {
+#debrief-graph svg,
+#copy svg {
     width: 100%;
     height: 100%;
 }
@@ -42,16 +43,6 @@ svg {
     width: 100% !important;
     height: 400px;
     border-radius: 4px;
-}
-
-#fact-graph {
-    position: relative;
-    margin: auto;
-    background-color: black;
-    border-radius: 4px;
-    width: 100%;
-    max-width: 100%;
-    height: 600px;
 }
 
 #fact-limit {
@@ -93,18 +84,12 @@ div.d3-tooltip {
 
 /* ==================== TOPOLOGY REPLAY ==================== */
 
-.topo-wrapper {
-    width: 100%;
-}
-
 .topo-controls {
-    padding: 8px 0 2px;
+    padding: 0.5rem 0 0.125rem;
 }
 
 .topo-split {
     display: flex;
-    gap: 0;
-    min-height: 200px;
 }
 
 .topo-main-canvas {
@@ -115,17 +100,24 @@ div.d3-tooltip {
     background: #121212;
     border-radius: 6px;
     overflow: auto;
-    min-height: 200px;
-    max-height: 55vh;
+    box-sizing: border-box;
+    min-height: 12rem;
+    max-height: var(--size-graph);
     border: 1px solid #2a2a3e;
     position: relative;
     flex: 1;
+    min-width: 0;
 }
 
+/* The map fills its box, up to a fifth larger than it was drawn. It gets no smaller than that: then its letters could not be
+   read, so the box scrolls. */
 .topo-svg {
-    width: 100%;
+    display: block;
+    margin: 0 auto;
+    min-width: var(--map-width);
+    width: min(1.2 * var(--map-width), (var(--size-graph) - 1rem) * var(--map-shape));
+    max-width: 100%;
     height: auto;
-    max-height: 55vh;
 }
 
 /* Zone bands */
@@ -135,8 +127,7 @@ div.d3-tooltip {
 }
 
 .topo-zone-label {
-    fill: #555;
-    font-size: 9px;
+    fill: #999;
     font-family: monospace;
 }
 
@@ -166,11 +157,11 @@ div.d3-tooltip {
 }
 
 .topo-host.is-discovered {
-    opacity: 0.3;
+    opacity: 0.7;
 }
 
 .topo-host.is-discovered:hover {
-    opacity: 0.6;
+    opacity: 1;
 }
 
 .topo-host-bg {
@@ -217,39 +208,6 @@ div.d3-tooltip {
     pointer-events: none;
 }
 
-/* Legend as HTML outside SVG */
-.topo-legend-box {
-    display: flex;
-    gap: 16px;
-    padding: 6px 12px;
-    background: #1a1a2e;
-    border: 1px solid #333;
-    border-radius: 4px;
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 10;
-}
-
-.topo-legend-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.7rem;
-    color: #888;
-}
-
-.topo-legend-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    display: inline-block;
-}
-
-.topo-legend-filled {
-    border: none !important;
-}
-
 .topo-beacon {
     filter: drop-shadow(0 0 4px rgba(68, 170, 153, 0.8));
 }
@@ -262,36 +220,38 @@ div.d3-tooltip {
 /* Legend row above canvas */
 .topo-legend-row {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
-    gap: 16px;
-    padding: 6px 12px;
-    margin-bottom: 4px;
+    gap: 0.25rem 1rem;
+    padding: 0.4rem 0.75rem;
+    margin-bottom: 0.25rem;
 }
 
 .topo-legend-item {
     display: flex;
     align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
+    gap: 0.4rem;
+    font-size: var(--size-letter-small);
     color: #aaa;
 }
 
 .topo-legend-dot {
-    width: 14px;
-    height: 14px;
+    width: 1rem;
+    height: 1rem;
     border-radius: 50%;
     display: inline-block;
+    box-sizing: border-box;
 }
 
-.topo-legend-filled {
-    border: none !important;
+.topo-legend-found {
+    border: 2px solid #777;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
 }
 
 .topo-pivot-ring {
-    pointer-events: none;
-}
-
-.topo-pivot-label {
     pointer-events: none;
 }
 
@@ -301,39 +261,53 @@ div.d3-tooltip {
 }
 
 .topo-host.is-discovered .topo-host-icon {
-    opacity: 0.4;
+    opacity: 0.7;
     filter: invert(1) brightness(1.5);
 }
 
 .topo-host-label {
     fill: #ccc;
-    font-size: 12px;
     font-weight: 500;
+}
+
+/* The letters on the screen. The picture for the report has its own. */
+.topo-canvas text {
+    font-size: var(--size-letter-small);
     pointer-events: none;
+}
+
+/* A line that runs behind a name leaves it readable */
+.topo-canvas .topo-host-label,
+.topo-canvas .topo-host-ip {
+    paint-order: stroke;
+    stroke: #121212;
+    stroke-width: 3;
 }
 
 .topo-badge circle {
     transition: fill 0.2s;
 }
 
-.topo-tooltip rect {
-    pointer-events: none;
-}
-
-.topo-tooltip text {
-    pointer-events: none;
-}
-
 /* Slide-out detail panel */
 .topo-detail {
-    width: 320px;
+    width: var(--size-beside);
+    box-sizing: border-box;
     flex-shrink: 0;
     background: #1a1a2e;
     border-left: 1px solid #333;
     border-radius: 0 6px 6px 0;
-    padding: 12px;
+    padding: 0.75rem;
     overflow-y: auto;
-    max-height: 500px;
+    max-height: var(--size-graph);
+    overflow-wrap: anywhere;
+}
+
+.topo-detail .delete {
+    flex: none;
+}
+
+.topo-detail .tag {
+    white-space: normal;
 }
 
 .topo-detail-header {
@@ -360,11 +334,24 @@ div.d3-tooltip {
 }
 
 .topo-step-dot {
-    width: 8px;
-    height: 8px;
+    width: 0.5rem;
+    height: 0.5rem;
     border-radius: 50%;
     display: inline-block;
     flex-shrink: 0;
+}
+
+.topo-step-name {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0 0.5rem;
+}
+
+.topo-step-tactic {
+    font-size: var(--size-letter-small);
+    max-width: 45%;
+    min-width: 3rem;
+    text-align: right;
 }
 
 .topo-step-dot.is-success { background: #44AA99; }
@@ -386,13 +373,13 @@ div.d3-tooltip {
 .replay-pre {
     background: #0d0d1a;
     color: #ccc;
-    font-size: 0.7rem;
-    padding: 6px 10px;
+    font-size: var(--size-letter-small);
+    padding: 0.4rem 0.6rem;
     border-radius: 4px;
-    max-height: 150px;
+    max-height: 10rem;
     overflow: auto;
     white-space: pre-wrap;
-    word-break: break-all;
+    overflow-wrap: anywhere;
 }
 
 /* ==================== REDESIGNED TABS & TABLES ==================== */
@@ -421,9 +408,10 @@ div.d3-tooltip {
     padding: 12px 0;
 }
 
-/* Custom dark table */
+/* Custom dark table. It gets no narrower than its words need, its frame scrolls instead. */
 .debrief-table {
     width: 100%;
+    min-width: var(--size-table);
     border-collapse: separate;
     border-spacing: 0;
     font-size: 0.85rem;
@@ -435,10 +423,10 @@ div.d3-tooltip {
     background: #4c0089;
     color: #fff;
     font-weight: 600;
-    font-size: 0.75rem;
+    font-size: var(--size-letter-small);
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    padding: 8px 12px;
+    padding: 0.5rem 0.75rem;
     border: none;
 }
 
@@ -455,18 +443,34 @@ div.d3-tooltip {
     background: #252540;
 }
 
+/* An ordinary word stays whole, a very long one breaks */
 .debrief-table td {
-    padding: 6px 12px;
+    max-width: var(--size-col);
+    overflow-wrap: break-word;
+    padding: 0.4rem 0.75rem;
     border: none;
     border-bottom: 1px solid #222;
     color: #ccc;
     vertical-align: middle;
 }
 
+.debrief-table .debrief-time {
+    white-space: nowrap;
+}
+
+/* The pictures are black */
+.debrief-platform {
+    display: block;
+    min-width: 1rem;
+    max-width: 1rem;
+    height: 1rem;
+    filter: invert(1);
+}
+
 /* TTP Cards Grid */
 .debrief-ttp-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--size-field)), 1fr));
     gap: 12px;
 }
 
@@ -499,17 +503,63 @@ div.d3-tooltip {
 }
 
 .debrief-ttp-label {
-    font-size: 0.7rem;
-    color: #666;
+    font-size: var(--size-letter-small);
+    color: #888;
     text-transform: uppercase;
     letter-spacing: 0.5px;
     margin-bottom: 4px;
 }
 
 .debrief-ttp-item {
-    font-size: 0.8rem;
-    padding: 2px 0;
+    font-size: 0.85rem;
+    padding: 0.125rem 0;
     color: #ccc;
+    overflow-wrap: anywhere;
+}
+
+.debrief-ttp-item .tag {
+    max-width: 100%;
+    height: auto;
+    min-height: 1.5em;
+    white-space: normal;
+}
+
+/* ==================== WINDOWS ==================== */
+
+.modal-card-body h5 {
+    font-size: 1rem;
+}
+
+.modal-card-body pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.modal-card-body td {
+    overflow-wrap: anywhere;
+}
+
+.modal-card-foot .level {
+    width: 100%;
+}
+
+.debrief-upload,
+.debrief-upload .file-label {
+    font-size: var(--size-letter-small);
+}
+
+.debrief-logo {
+    max-width: 100%;
+    max-height: var(--size-list);
+    min-height: 1rem;
+}
+
+.debrief-move {
+    background: none;
+    border: none;
+    padding: 0.125rem 0.375rem;
+    color: inherit;
+    cursor: pointer;
 }
 </style>
 
@@ -517,6 +567,17 @@ div.d3-tooltip {
 import { toast } from "bulma-toast";
 import { b64DecodeUnicode } from "@/utils/utils";
 import { useDialog } from "@/utils/dialog";
+
+// How the map is laid out, in its own units. A host needs its circle, then its name and its address below it.
+const MAP = {
+    letter: 14,                 // no window gives the letters, --size-letter-small, a larger value
+    margin: 16, gap: 10,        // around the map, and between two networks
+    head: 28,                   // a network begins with its address
+    least: 160, most: 320,      // how wide a network can be. A longer name ends in three dots
+    name: 20, address: 36, below: 52, // from the edge of a circle down to its name, its address and the next circle
+    many: 5, dot: 10, row: 28,  // more hosts than that were only found: then each is a small circle with its name beside it
+};
+
 export default {
   inject: ["$api"],
   data() {
@@ -569,7 +630,6 @@ export default {
         // Topology
         topoData: null,
         topoSelectedHost: null,
-        topoHoverHost: null,
         topoActiveHost: null,
         topoVisitedHosts: new Set(),
         topoRevealedHosts: new Set(),
@@ -592,6 +652,11 @@ export default {
   },
   beforeUnmount() {
     clearInterval(this._refreshTimer);
+  },
+  watch: {
+    // The map can be larger than its box: what happens stays in sight
+    topoData() { this.topoShow('c2'); },
+    topoActiveHost(id) { this.topoShow(id); },
   },
   methods: {
     initPage() {
@@ -934,6 +999,12 @@ export default {
                     el.style.display = '';
                 });
 
+                // On the page a very long name ends in three dots, in the report nobody can ask for the rest
+                newSvg.querySelectorAll('[data-text]').forEach((el) => {
+                    el.textContent = el.getAttribute('data-text');
+                    el.removeAttribute('data-text');
+                });
+
                 document.getElementById('copy').appendChild(newSvg);
 
                 var bbox = newSvg.getBBox();
@@ -1005,9 +1076,6 @@ export default {
 
                 // Remove glow/beacon animations
                 newSvg.querySelectorAll('.topo-glow, .topo-beacon-dot, .topo-pulse').forEach((el) => el.remove());
-
-                // Remove tooltip/hover elements not needed in PDF
-                newSvg.querySelectorAll('.topo-tooltip').forEach((el) => el.remove());
 
                 let serializedSvg = new XMLSerializer().serializeToString(newSvg);
                 let encodedData = window.btoa(unescape(encodeURIComponent(serializedSvg)));
@@ -1524,6 +1592,40 @@ export default {
             }
         },
 
+        // How much room a text takes on the map
+        topoTextWidth(text) {
+            this._pen ??= document.createElement('canvas').getContext('2d');
+            this._pen.font = `500 ${MAP.letter}px ${getComputedStyle(document.body).fontFamily}`;
+            return this._pen.measureText(text).width;
+        },
+
+        // The text, or as much of it as fits and three dots
+        topoFit(text, room) {
+            if (this.topoTextWidth(text) <= room) return text;
+            let end = text.length;
+            while (end > 1 && this.topoTextWidth(`${text.slice(0, end)}…`) > room) end--;
+            return `${text.slice(0, end)}…`;
+        },
+
+        // The address of a host, if its name is not the address already
+        topoAddress(host) {
+            const ip = (host.ips || [])[0];
+            return ip && ip !== host.hostname ? `(${ip})` : '';
+        },
+
+        // Moves the map in its box as little as needed to see this host. The server, with which all begins, comes into the middle.
+        async topoShow(id) {
+            await this.$nextTick();
+            const box = this.$refs.topoMainCanvas, map = box?.querySelector('.topo-svg');
+            const host = this.topoHosts.find((h) => h.id === id);
+            if (!map || !host) return;
+            const scale = map.getBoundingClientRect().width / this.topoSvgWidth;
+            const move = (at, room, size, start) => Math.min(Math.max(start, at + room - size), at - room);
+            const top = id === 'c2' ? host.y * scale - box.clientHeight / 2 : box.scrollTop;
+            box.scrollTop = move(host.y * scale, (this.topoIconRadius + MAP.below) * scale, box.clientHeight, top);
+            box.scrollLeft = move(host.x * scale, (host.room / 2 + MAP.gap) * scale, box.clientWidth, box.scrollLeft);
+        },
+
         topoSelectHost(host) {
             this.topoSelectedHost = host.compromised ? this.topoData.hosts[host.id] : host;
         },
@@ -1578,85 +1680,57 @@ export default {
         },
   },
   computed: {
-        topoSubnets() {
-            if (!this.topoData) return [];
-            const subnets = this.topoData.subnets || [];
-            const padding = 16;
-            const fullBandW = 160;
-            const emptyBandW = 60;   // narrow for subnets with no agents
-            const hostSpacing = 110;
-            const c2Width = 100;  // fixed space reserved for C2 icon + label
-            let xCursor = c2Width + padding;
-            return subnets.map((s, si) => {
-                const hosts_data = this.topoData.hosts || {};
-                const comp = s.hosts.filter(h => hosts_data[h] && hosts_data[h].compromised);
-                const disc = s.hosts.filter(h => hosts_data[h] && !hosts_data[h].compromised);
-                const hasHosts = s.hosts.length > 0;
-                const bandW = hasHosts ? fullBandW : emptyBandW;
-                const discSpacing = disc.length > 5 ? 25 : hostSpacing * 0.6;
-                const h = hasHosts ? Math.max(
-                    comp.length * hostSpacing + disc.length * discSpacing + 60,
-                    hostSpacing + 50
-                ) : 80;
-                const x = xCursor;
-                xCursor += bandW + 10;
-                return {
-                    cidr: s.cidr,
-                    x: x,
-                    y: padding,
-                    w: bandW,
-                    h: h,
-                    hosts: s.hosts,
-                };
+        // Where the networks and the hosts stand. Nothing lies on anything else.
+        topoLayout() {
+            const hosts = this.topoData?.hosts || {};
+            const radius = this.topoIconRadius;
+            const hostHeight = 2 * radius + MAP.below;
+            const nameWidth = (host) => Math.max(this.topoTextWidth(host.hostname), this.topoTextWidth(this.topoAddress(host)));
+            const bounded = (width) => Math.min(Math.max(width + 2 * MAP.gap, MAP.least), MAP.most);
+            const placed = {};
+            const c2Width = hosts.c2 ? bounded(nameWidth(hosts.c2)) : MAP.least;
+            let x = c2Width + MAP.margin;
+            const subnets = (this.topoData?.subnets || []).map((subnet) => {
+                const known = subnet.hosts.filter((id) => hosts[id]);
+                const compromised = known.filter((id) => hosts[id].compromised);
+                const discovered = known.filter((id) => !hosts[id].compromised);
+                const small = discovered.length > MAP.many ? discovered : [];
+                const large = small.length ? compromised : [...compromised, ...discovered];
+                const beside = 3 * MAP.dot;
+                const w = bounded(Math.max(0, ...large.map((id) => nameWidth(hosts[id])), ...small.map((id) => beside + this.topoTextWidth(hosts[id].hostname))));
+                let y = MAP.margin + MAP.head;
+                large.forEach((id) => {
+                    placed[id] = { x: x + w / 2, y: y + MAP.gap + radius, room: w - MAP.gap, radius, isSmall: false };
+                    y += hostHeight;
+                });
+                small.forEach((id) => {
+                    placed[id] = { x: x + MAP.gap + MAP.dot, y: y + MAP.row / 2, room: w - 2 * MAP.gap - beside, radius: MAP.dot, isSmall: true };
+                    y += MAP.row;
+                });
+                const h = Math.max(y + MAP.gap - MAP.margin, known.length ? 0 : 80);
+                const band = { cidr: subnet.cidr, x, y: MAP.margin, w, h, hosts: subnet.hosts };
+                x += w + MAP.gap;
+                return band;
             });
+            const height = Math.max(300, ...subnets.map((subnet) => subnet.y + subnet.h + MAP.margin));
+            placed.c2 = { x: c2Width / 2, y: height / 2, room: c2Width - MAP.gap, radius, isSmall: false };
+            return { subnets, placed, width: Math.max(640, x + MAP.margin), height };
+        },
+
+        topoSubnets() {
+            return this.topoLayout.subnets;
         },
 
         topoHosts() {
-            if (!this.topoData) return [];
-            const hosts = this.topoData.hosts || {};
-            const result = [];
-            const hostSpacing = 100;
-            const stackSpacing = 20;  // tight spacing for stacked discovered hosts
-            const hostPositions = {};
-
-            this.topoSubnets.forEach((subnet) => {
-                // Separate compromised and discovered hosts
-                const compromised = subnet.hosts.filter(hid => hosts[hid] && hosts[hid].compromised);
-                const discovered = subnet.hosts.filter(hid => hosts[hid] && !hosts[hid].compromised);
-
-                // Position compromised hosts with full spacing
-                const compH = compromised.length * hostSpacing;
-                const compStartY = subnet.y + 24;
-                compromised.forEach((hid, hi) => {
-                    hostPositions[hid] = {
-                        x: subnet.x + subnet.w / 2,
-                        y: compStartY + hi * hostSpacing + hostSpacing / 2,
-                    };
-                });
-
-                // Position discovered hosts — stacked tightly below compromised
-                const discStartY = compStartY + compH + (compromised.length ? 10 : 0);
-                const discSpacing = discovered.length > 5 ? stackSpacing : hostSpacing * 0.6;
-                discovered.forEach((hid, hi) => {
-                    // Offset x slightly for stacking effect when >5
-                    const xOff = discovered.length > 5 ? (hi % 2 === 0 ? -8 : 8) : 0;
-                    hostPositions[hid] = {
-                        x: subnet.x + subnet.w / 2 + xOff,
-                        y: discStartY + hi * discSpacing + discSpacing / 2,
-                    };
-                });
+            const { placed } = this.topoLayout;
+            return Object.entries(this.topoData?.hosts || {}).map(([id, host]) => {
+                const place = placed[id] || placed.c2;
+                const address = this.topoAddress(host);
+                return {
+                    ...host, ...place, isPivot: host.is_pivot || false,
+                    shownName: this.topoFit(host.hostname, place.room), address, shownAddress: this.topoFit(address, place.room),
+                };
             });
-
-            // C2 node on the left — centered in reserved C2 area (100px wide)
-            const svgH = this.topoSvgHeight;
-            hostPositions['c2'] = { x: 50, y: svgH / 2 };
-
-            Object.entries(hosts).forEach(([id, host]) => {
-                const pos = hostPositions[id] || { x: 50, y: svgH / 2 };
-                const isPivot = host.is_pivot || false;
-                result.push({ ...host, x: pos.x, y: pos.y, isPivot });
-            });
-            return result;
         },
 
         topoEdges() {
@@ -1697,25 +1771,12 @@ export default {
             return Math.min(byHosts, bySubnets);
         },
 
-        topoIconImgSize() {
-            return Math.round(this.topoIconRadius * 1.3);
-        },
-
         topoSvgWidth() {
-            if (!this.topoData) return 800;
-            const subnets = this.topoSubnets;
-            const lastSubnet = subnets[subnets.length - 1];
-            const contentW = lastSubnet ? lastSubnet.x + lastSubnet.w + 40 : 500;
-            // Ensure minimum width so icons don't dominate when few hosts/subnets
-            return Math.max(contentW, 800);
+            return this.topoLayout.width;
         },
 
         topoSvgHeight() {
-            if (!this.topoData) return 300;
-            const subnets = this.topoSubnets;
-            const maxH = subnets.reduce((max, s) => Math.max(max, s.y + s.h + 20), 0);
-            // Ensure C2 icon (at y = svgH/2) plus its radius fits within bounds
-            return Math.max(maxH, 300);
+            return this.topoLayout.height;
         },
 
         topoOperationName() {
@@ -1831,16 +1892,16 @@ div
             span.topo-legend-dot(style="border: 2px dashed #FFB000")
             span Pivot
           span.topo-legend-item
-            span.topo-legend-dot.topo-legend-filled(style="background:#6688cc")
+            span.topo-legend-dot(style="background:#6688cc")
             span Command
           span.topo-legend-item
-            span.topo-legend-dot.topo-legend-filled(style="background:#44AA99")
+            span.topo-legend-dot(style="background:#44AA99")
             span Success
           span.topo-legend-item
-            span.topo-legend-dot.topo-legend-filled(style="background:#CC3311")
+            span.topo-legend-dot(style="background:#CC3311")
             span Failure
           span.topo-legend-item
-            span.topo-legend-dot(style="border: 2px solid #555; color:#555; font-size:10px; display:flex; align-items:center; justify-content:center; width:14px; height:14px") ?
+            span.topo-legend-dot.topo-legend-found ?
             span Discovered
 
         //- Topology canvas + slide-out
@@ -1849,6 +1910,7 @@ div
             svg.topo-svg(
               v-if="topoData",
               :viewBox="topoViewBox",
+              :style="{ '--map-width': `${topoSvgWidth}px`, '--map-shape': topoSvgWidth / topoSvgHeight }",
               preserveAspectRatio="xMidYMid meet",
               xmlns="http://www.w3.org/2000/svg"
             )
@@ -1862,7 +1924,7 @@ div
                       :width="subnet.w", :height="subnet.h",
                       :fill="topoZoneColor(si)", rx="6"
                     )
-                    text.topo-zone-label(:x="subnet.x + subnet.w / 2", :y="subnet.y + 14", text-anchor="middle") {{ subnet.cidr }}
+                    text.topo-zone-label(:x="subnet.x + subnet.w / 2", :y="subnet.y + 18", text-anchor="middle") {{ subnet.cidr }}
               //- Edges
               g.topo-edges
                 template(v-for="(edge, ei) in topoEdges", :key="ei")
@@ -1897,24 +1959,20 @@ div
                     v-show="topoRevealedHosts.has(host.id)",
                     :transform="`translate(${host.x}, ${host.y})`",
                     :class="{ 'is-compromised': host.compromised, 'is-discovered': !host.compromised, 'is-active': topoActiveHost === host.id, 'is-visited': topoVisitedHosts.has(host.id) }",
-                    @click="topoSelectHost(host)",
-                    @mouseenter="topoHoverHost = host.id",
-                    @mouseleave="topoHoverHost = null"
+                    v-tooltip="[host.hostname, (host.ips || []).join(', ') || 'No IP', host.platform].join(', ')",
+                    @click="topoSelectHost(host)"
                   )
-                    circle.topo-glow(:r="topoIconRadius + 6", v-if="topoActiveHost === host.id")
-                    circle.topo-host-bg(:r="topoIconRadius")
-                    image.topo-host-icon(:href="topoPlatformSvg(host.platform)", :x="-topoIconImgSize/2", :y="-topoIconImgSize/2", :width="topoIconImgSize", :height="topoIconImgSize")
+                    circle.topo-glow(:r="host.radius + 6", v-if="topoActiveHost === host.id")
+                    circle.topo-host-bg(:r="host.radius")
+                    image.topo-host-icon(:href="topoPlatformSvg(host.platform)", :x="-0.65 * host.radius", :y="-0.65 * host.radius", :width="1.3 * host.radius", :height="1.3 * host.radius")
                     //- Pivot indicator: dashed orange ring
-                    circle.topo-pivot-ring(v-if="host.isPivot", :r="topoIconRadius + 4", fill="none", stroke="#FFB000", stroke-width="1.5", stroke-dasharray="4 3")
-                    text.topo-host-label(:y="topoIconRadius + 22", text-anchor="middle") {{ host.hostname }}
-                    text.topo-host-ip(:y="topoIconRadius + 34", text-anchor="middle", font-size="9", fill="#aaa") {{ host.ips && host.ips.length ? '(' + host.ips[0] + ')' : '' }}
+                    circle.topo-pivot-ring(v-if="host.isPivot", :r="host.radius + 4", fill="none", stroke="#FFB000", stroke-width="1.5", stroke-dasharray="4 3")
+                    text.topo-host-label(v-if="host.isSmall", :x="2 * host.radius", y="5", :data-text="host.hostname") {{ host.shownName }}
+                    text.topo-host-label(v-else, :y="host.radius + 20", text-anchor="middle", :data-text="host.hostname") {{ host.shownName }}
+                    text.topo-host-ip(v-if="host.address && !host.isSmall", :y="host.radius + 36", text-anchor="middle", font-size="0.75em", fill="#aaa", :data-text="host.address") {{ host.shownAddress }}
                     g.topo-badge(v-if="host.compromised && topoHostCurrentSteps(host.id) > 0")
-                      circle(:cx="topoIconRadius - 4", :cy="-topoIconRadius + 4", r="7", fill="#4c0089")
-                      text(:x="topoIconRadius - 4", :y="-topoIconRadius + 4", text-anchor="middle", dominant-baseline="central", fill="white", font-size="8") {{ topoHostCurrentSteps(host.id) }}
-                    g.topo-tooltip(v-if="topoHoverHost === host.id")
-                      rect(x="-60", y="-36", width="120", height="24", rx="3", fill="#1a1a2e", stroke="#555")
-                      text(x="0", y="-28", text-anchor="middle", fill="#aaa", font-size="8") {{ host.ips.join(', ') || 'No IP' }}
-                      text(x="0", y="-18", text-anchor="middle", fill="#ccc", font-size="8") {{ host.platform }}
+                      circle(:cx="host.radius - 4", :cy="4 - host.radius", :r="topoHostCurrentSteps(host.id) > 99 ? 13 : 10", fill="#4c0089")
+                      text(:x="host.radius - 4", :y="4 - host.radius", text-anchor="middle", dominant-baseline="central", fill="white", font-size="0.75em") {{ topoHostCurrentSteps(host.id) }}
 
               //- (beacon dots rendered per-edge above)
 
@@ -1939,8 +1997,8 @@ div
               .topo-step(v-for="step in topoHostSteps", :key="step.id", @click="topoExpandedStep = (topoExpandedStep === step.id ? null : step.id)")
                 .is-flex.is-align-items-center
                   span.topo-step-dot(:class="replayStatusTagClass(step.status)")
-                  span.is-size-7.ml-2 {{ step.ability_name }}
-                  span.has-text-grey.ml-auto(style="font-size:0.6rem") {{ step.tactic }}
+                  span.is-size-7.topo-step-name {{ step.ability_name }}
+                  span.has-text-grey.topo-step-tactic {{ step.tactic }}
                 .topo-step-detail(v-if="topoExpandedStep === step.id")
                   p.is-size-7.has-text-grey {{ step.technique_id }} {{ step.technique_name }}
                   pre.replay-pre(v-if="step.command") {{ replayDecodeCommand({ command: step.command }) }}
@@ -1956,23 +2014,17 @@ div
     ul.ml-0
       li(:class="{ 'is-active': activeTab === 'stats' }", @click="activeTab = 'stats'")
         a
-          span.icon.is-small
-            font-awesome-icon(icon="fas fa-chart-bar")
           span Stats
       li(:class="{ 'is-active': activeTab === 'agents' }", @click="activeTab = 'agents'")
         a
-          span.icon.is-small
-            font-awesome-icon(icon="fas fa-user-secret")
           span Agents
       li(:class="{ 'is-active': activeTab === 'tactics' }", @click="activeTab = 'tactics'")
         a
-          span.icon.is-small
-            font-awesome-icon(icon="fas fa-crosshairs")
           span TTPs
 
   div.debrief-tab-content(v-show="selectedOperationId.length")
     //- STATS TABLE
-    div(v-show="activeTab === 'stats'")
+    .table-container(v-show="activeTab === 'stats'")
       table.debrief-table
         thead
           tr
@@ -1989,10 +2041,10 @@ div
                 span.tag.is-small(:class="stat.state === 'finished' ? 'is-success' : 'is-warning'") {{ stat.state.toUpperCase() }}
               td {{ stat.planner.name }}
               td {{ stat.objective.name }}
-              td.has-text-grey {{ stat.start }}
+              td.has-text-grey.debrief-time {{ stat.start }}
 
     //- AGENTS TABLE
-    div(v-show="activeTab === 'agents'")
+    .table-container(v-show="activeTab === 'agents'")
       table.debrief-table
         thead
           tr
@@ -2007,7 +2059,7 @@ div
           template(v-for="agent in agents", :key="agent.paw")
             tr
               td
-                image(:src="agent.platform === 'windows' ? '/debrief/img/windows.svg' : agent.platform === 'darwin' ? '/debrief/img/darwin.svg' : '/debrief/img/linux.svg'", style="width:16px;height:16px;vertical-align:middle")
+                img.debrief-platform(:src="topoPlatformSvg(agent.platform)", alt="")
               td.has-text-weight-bold {{ agent.paw }}
               td {{ agent.host }}
               td {{ agent.platform }}
@@ -2084,16 +2136,16 @@ div
                       template(v-for="logo in logos", :key="logo")
                         option(v-bind:value="logo") {{ logo }}
               .field
-                .file.is-dark.is-small.is-fullwidth
+                .file.is-dark.is-small.is-fullwidth.debrief-upload
                   label.file-label
                     input.file-input(type="file", name="userLogo", accept="image/*", v-on:change="uploadLogo", ref="fileInput")
                     span.file-cta
                       span.file-icon
-                        i.fas.fa-upload
+                        font-awesome-icon(icon="fas fa-upload")
                       span.file-label Upload new logo…
           .column.is-6.m-0.is-flex.is-align-items-center.is-justify-content-center
             template(v-if="logoFilename")
-              img(:alt="'Logo to use for report header'", :src="`/logodebrief/${logoFilename}`")
+              img.debrief-logo(:alt="'Logo to use for report header'", :src="`/logodebrief/${logoFilename}`")
             p(v-else) Select a logo to see preview
         h5 Report Sections
         p.help Sections that are checked will be displayed in the report in order as shown in the list below.
@@ -2111,11 +2163,12 @@ div
           tbody
             template(v-for="(section, index) in reportSections", :key="section.key")
               tr
-                td.is-flex.is-flex-direction-column.is-align-items-center.is-justify-content-center
-                  span.icon.is-small(@click="moveReportSectionOrder(index, index - 1)")
-                    i(v-show="index", class="fas fa-sort-up")
-                  span.icon.is-small(@click="moveReportSectionOrder(index, index + 1)")
-                    i(v-show="index < reportSections.length - 1", class="fas fa-sort-down")
+                td.is-narrow
+                  .is-flex.is-flex-direction-column.is-align-items-center
+                    button.debrief-move(v-if="index", type="button", :aria-label="`Move ${section.name} up`", @click="moveReportSectionOrder(index, index - 1)")
+                      font-awesome-icon(icon="fas fa-chevron-up")
+                    button.debrief-move(v-if="index < reportSections.length - 1", type="button", :aria-label="`Move ${section.name} down`", @click="moveReportSectionOrder(index, index + 1)")
+                      font-awesome-icon(icon="fas fa-chevron-down")
                 td
                   .is-flex.is-align-items-center
                     input(type="checkbox", v-bind:checked="activeReportSections.includes(section.key)", v-on:change="toggleReportSection(section.key)")

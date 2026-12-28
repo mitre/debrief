@@ -26,6 +26,7 @@ from aiohttp import web
 from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph, Table
 
@@ -68,6 +69,7 @@ SECTIONS_WITHOUT_TABLE = {'main-summary': 'the cover', 'attackpath-graph': 'a pi
 
 # Longer than a page in the widest column of any table
 LONG = 'long text ' * 500
+LONG_WORD = 'N' * 120
 MARKUP = '</para><b>&<br/>'
 # Width and height of the picture that the web page sends: few and many agents, in one network and in many
 GRAPH_SIZES = [(76, 112), (274, 218), (274, 410), (274, 1400), (270, 4480), (790, 410), (2150, 225)]
@@ -203,6 +205,33 @@ async def test_every_table_is_filled(gui, operation, monkeypatch):
 
     assert failures == []
     assert columns >= MIN_COLUMNS
+
+
+async def test_every_heading_fits_its_column(gui, operation, monkeypatch):
+    """However long the texts below it are. A heading does not break, so in a column that is too narrow it runs over the next one."""
+    story, failures, headings = [], set(), 0
+    monkeypatch.setattr(debrief_gui.TemplateSwitchDoc, 'build', lambda doc, flowables, **_: story.extend(flowables))
+    for kind, name in [(kind, name) for kind, find in OBJECTS.items() for name in _texts(find(operation()))]:
+        changed = operation()
+        changed.agents[0].platform = 'windows'  # as in the ATT&CK data
+        _set(changed, kind, name, LONG_WORD)
+        for section in [s['key'] for s in gui.report_section_names]:
+            story.clear()
+            await _build(gui, changed, [section])
+            for table in _data_tables(story):
+                table.wrap(*letter)
+                room = []  # each heading, its style and its width. One without a text is a part of the one before it
+                for heading, style, width in zip(table._cellvalues[0], table._cellStyles[0], table._colWidths):
+                    if heading == '':
+                        room[-1][2] += width
+                    elif isinstance(heading, str):
+                        room.append([heading, style, width])
+                headings += len(room)
+                failures.update(f'{section}: {heading}, with a long {name} of the {kind}' for heading, style, width in room
+                                if style.leftPadding + stringWidth(heading, style.fontname, style.fontsize) > width)
+
+    assert headings >= MIN_COLUMNS
+    assert sorted(failures) == []
 
 
 async def test_every_text_may_be_long_or_left_out(gui, operation, pages):

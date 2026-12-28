@@ -38,7 +38,7 @@ class DebriefReportSection(BaseReportSection):
             finish = o.finish if o.finish else 'Not finished'
             planner, objective = (held.name if held else '' for held in (o.planner, o.objective))
             data.append([o.name, o.state, planner, objective, finish])
-        flowable_list.append(self.generate_table(data, '*'))
+        flowable_list.append(self.generate_table(data, [2.6*inch, .8*inch, 1.0*inch, 1.2*inch, 1.4*inch]))
 
         return flowable_list
 

@@ -28,8 +28,8 @@ class DebriefReportSection(BaseReportSection):
 
         self.DATA_COL_WIDTHS = [
             0.50*inch,  # AN
-            0.55*inch,  # Platform
-            1.85*inch,  # Detection Statement
+            0.65*inch,  # Platform
+            1.75*inch,  # Detection Statement
             0.75*inch,  # Name
             0.85*inch,  # Channel
             1.25*inch,  # Data Component

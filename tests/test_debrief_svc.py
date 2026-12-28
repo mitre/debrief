@@ -380,6 +380,16 @@ class TestBuildFactD3:
         assert [(lnk['source'], lnk['target']) for lnk in graph['links']] == [('op-1', id_) for id_ in ids]
 
     @pytest.mark.asyncio
+    async def test_fact_without_origin_type(self, mock_services, make_operation, make_fact, make_source):
+        """Users can take the origin type of a fact away. The fact is drawn all the same, with None there."""
+        svc = _svc(mock_services)
+        facts = [make_fact(unique='f1'), make_fact(unique='f2'), make_fact(unique='f3')]
+        facts[1].origin_type, facts[2].origin_type = None, ''
+        mock_services['data_svc'].locate.return_value = [make_operation(facts=facts, source=make_source(facts=facts))]
+        graph = await svc.build_fact_d3(['op-1'])
+        assert [n['attrs']['origin_type'] for n in graph['nodes'] if n['type'] == 'fact'] == ['LEARNED', None, None]
+
+    @pytest.mark.asyncio
     async def test_relationship_without_target(self, mock_services, make_operation, make_fact):
         """An operation that an older Caldera saved may hold one."""
         svc = _svc(mock_services)

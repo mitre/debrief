@@ -235,8 +235,10 @@ class DebriefService(BaseService):
 
     @staticmethod
     def _get_pub_attrs(fact):
+        """Return what the fact graph shows of a fact: a new dictionary of its public attributes, with a list of its own for `links`
+        and the name of its origin type, or None for a fact without one."""
         filtered_fact = {k: v for k, v in vars(fact).items() if not k.startswith('_')}
-        filtered_fact['origin_type'] = filtered_fact['origin_type'].name
+        filtered_fact['origin_type'] = getattr(filtered_fact['origin_type'], 'name', None)
         temp = []
         for lnk in filtered_fact['links']:
             temp.append(lnk)

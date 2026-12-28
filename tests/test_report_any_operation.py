@@ -319,6 +319,23 @@ async def test_every_graph_is_built_when_a_text_is_left_out(gui, operation):
     assert failures == {}
 
 
+async def test_fact_with_nothing_but_its_trait(needs_caldera, gui, operation, pages):
+    """Each graph and the report come out for a fact as Caldera makes it when nothing else is given, whatever it leaves empty."""
+    from app.objects.secondclass.c_fact import Fact
+
+    op, service = operation(), gui.debrief_svc
+    op.facts[:] = [Fact(trait='host.user.name')]
+    assert op.facts[0].origin_type is None
+    op.source.facts = list(op.facts)
+    service.data_svc.locate.return_value = [op]
+    builders = [name for name in dir(service) if name.startswith('build_') and name.endswith('_d3')]
+    graphs = {name: await getattr(service, name)([op.id]) for name in builders}
+    assert len(graphs) >= MIN_GRAPHS
+    assert [node['name'] for node in graphs['build_fact_d3']['nodes'] if node['type'] == 'fact'] == ['host.user.name']
+    await _build(gui, op)
+    _assert_pages_marked(pages)
+
+
 # Stands in for the browser and d3: draws each graph with the script of the page, holds the mouse over each node, and prints
 # everything that the script then writes into the page
 DRAW = """

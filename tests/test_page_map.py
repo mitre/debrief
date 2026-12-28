@@ -6,6 +6,9 @@ import re
 import shutil
 import subprocess
 
+from base64 import b64encode
+from pathlib import Path
+
 import pytest
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -209,3 +212,27 @@ def test_a_line_that_comes_to_a_name_ends_before_it():
         rule = re.search(r'\.topo-canvas \.topo-host-label,\n\.topo-canvas \.topo-host-ip {([^}]*)}', f.read())[1]
     assert 'paint-order: stroke' in rule
     assert int(re.search(r'stroke-width: (\d+);', rule)[1]) >= 8
+
+
+@needs_node
+@pytest.mark.parametrize('command', ['whoami', 'echo "Müller, señor, 東京"'])
+def test_the_command_of_a_step_is_shown_with_all_its_letters(command):
+    """Beside the map, where the template shows the command of a step of the chosen host."""
+    with open(PAGE, encoding='utf-8') as f:
+        shown = re.findall(r'v-if="step\.command"\) {{ (.+?) }}', f.read())
+    encoded = dict(command=b64encode(command.encode()).decode())
+    assert shown
+    assert _run(_map(1, 0, 1, 'host'), """
+      globalThis.atob ??= (text) => Buffer.from(text, 'base64').toString('latin1');
+      globalThis.b64DecodeUnicode = (text) => Buffer.from(text, 'base64').toString();
+      return %s.map((code) => new Function('page', 'step', `with (page) { return ${code}; }`)(map, %s));
+    """ % (json.dumps(shown), json.dumps(encoded))) == [command] * len(shown)
+
+
+def test_no_script_of_the_page_reads_base64_letter_by_letter():
+    """The server encodes texts as UTF-8, where a letter such as ü takes two bytes. Magma's b64DecodeUnicode puts them together, atob alone does not."""
+    pages = [path for folder in ('gui', 'static') for path in Path(PLUGIN, folder).rglob('*')
+             if path.suffix in ('.vue', '.js', '.html') and not path.name.endswith('.min.js')]
+    texts = {path.name: path.read_text(encoding='utf-8') for path in pages}
+    assert any('b64DecodeUnicode(' in text for text in texts.values())
+    assert [name for name, text in texts.items() if re.search(r'\batob\b', text)] == []

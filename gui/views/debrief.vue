@@ -1536,7 +1536,7 @@ export default {
 
         replayDecodeCommand(step) {
             try {
-                return atob(step.command);
+                return b64DecodeUnicode(step.command);
             } catch {
                 return step.command || 'N/A';
             }

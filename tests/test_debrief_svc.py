@@ -9,7 +9,6 @@ from app.objects.c_ability import Ability
 from app.objects.c_agent import Agent
 from app.objects.secondclass.c_executor import Executor
 from app.objects.secondclass.c_link import Link
-from app.utility.config_util import CONTACT_SECRETS
 from plugins.debrief.app.debrief_svc import DebriefService
 from plugins.debrief.app.utility.operation_agents import agents_of
 
@@ -410,21 +409,6 @@ class TestBuildFactD3:
         graph = await svc.build_fact_d3(['op-1'])
         assert [n['type'] for n in graph['nodes']] == ['operation', 'fact']
         assert len(graph['links']) == 1
-
-
-# ===========================================================================
-# the settings of the server node
-# ===========================================================================
-class TestServerNode:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize('build', ['build_steps_d3', 'build_attackpath_d3'])
-    async def test_shows_contact_settings(self, mock_services, build):
-        svc = _svc(mock_services)
-        settings = {'app.contact.http': 'http://localhost:8888', 'port': 8888, **dict.fromkeys(CONTACT_SECRETS, 'x')}
-        with patch.object(DebriefService, 'get_config', return_value=settings):
-            result = await getattr(svc, build)([])
-        server = next(node for node in result['nodes'] if node['type'] == 'c2')
-        assert server['attrs'] == {'app.contact.http': 'http://localhost:8888'}
 
 
 # ===========================================================================

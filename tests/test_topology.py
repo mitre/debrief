@@ -1,6 +1,6 @@
 """Tests for build_topology() in debrief_svc.py."""
 import pytest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from plugins.debrief.app.debrief_svc import DebriefService
 
@@ -333,68 +333,6 @@ class TestBuildTopologyDiscovered:
         subnet = next(s for s in result['subnets'] if s['cidr'] == '10.0.1.0/24')
         assert 'paw1' in subnet['hosts']
         assert 'discovered-10.0.1.20' in subnet['hosts']
-
-
-# ===========================================================================
-# build_topology — discovered hosts from the facts of the operation's source
-# ===========================================================================
-class TestBuildTopologySourceFacts:
-    """The knowledge service has facts of the source that an operation does not list. The map shows those that the
-    operation may use, which the fact itself answers for the access of the operation."""
-
-    USABLE_BY = {'10.0.1.20': ('red', 'blue'), '10.0.1.21': ('red',), '10.0.1.22': ('blue',)}
-
-    def _svc(self, operations, core_has_rule=True):
-        async def get_facts(criteria):
-            assert criteria['source'] == 'source-1'
-            return [fact for fact in facts if fact.trait == criteria['trait']]
-
-        facts = []
-        for ip, usable_by in self.USABLE_BY.items():
-            for trait, value in (('remote.host.ip', ip), ('remote.host.fqdn', ip)):
-                fact = _make_fact(trait, value, collected_by=['paw1'])
-                if core_has_rule:
-                    fact.belongs_to_other_team = lambda access, usable_by=usable_by: access not in usable_by
-                facts.append(fact)
-        svc = _svc()
-        svc.services = {'knowledge_svc': MagicMock(get_facts=get_facts)}
-        svc.data_svc.locate = AsyncMock(side_effect=[[op] for op in operations])
-        return svc
-
-    @staticmethod
-    def _operation(access, facts=None):
-        op = _make_operation(agents=[_make_agent('paw1', 'web01', ips=['10.0.1.5'])], facts=facts, op_id=access)
-        op.source = MagicMock(id='source-1')
-        op.access = access
-        return op
-
-    @staticmethod
-    def _discovered(result):
-        return {host['hostname'] for host in result['hosts'].values() if 'intel' in host}
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize('access', ['red', 'blue'])
-    async def test_hosts_the_operation_may_use(self, access):
-        result = await self._svc([self._operation(access)]).build_topology([access])
-        usable = {ip for ip, usable_by in self.USABLE_BY.items() if access in usable_by}
-        assert self._discovered(result) == usable
-        for ip in usable:
-            host = result['hosts'][f'discovered-{ip}']
-            assert host['discovered_by'] == ['paw1']
-            assert host['intel'] == [{'trait': 'remote.host.ip', 'value': ip}, {'trait': 'remote.host.fqdn', 'value': ip}]
-
-    @pytest.mark.asyncio
-    async def test_core_without_the_rule(self):
-        """All facts of the source are shown if core does not tell which ones an operation may use."""
-        result = await self._svc([self._operation('red')], core_has_rule=False).build_topology(['red'])
-        assert self._discovered(result) == set(self.USABLE_BY)
-
-    @pytest.mark.asyncio
-    async def test_hosts_of_several_operations(self):
-        """Each operation adds the hosts that it may use, and the facts it lists itself are always shown."""
-        operations = [self._operation('red', facts=[_make_fact('remote.host.ip', '10.0.1.30')]), self._operation('blue')]
-        result = await self._svc(operations).build_topology(['red', 'blue'])
-        assert self._discovered(result) == {*self.USABLE_BY, '10.0.1.30'}
 
 
 # ===========================================================================

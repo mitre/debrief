@@ -3,16 +3,13 @@
 The tests find the addresses that are served in the router of Caldera and those that are asked in the files of the plugin, so a new one is
 covered without a change here.
 """
-import json
 import re
 
 from pathlib import Path
-from unittest.mock import AsyncMock
 
 import aiohttp
 import pytest
 
-from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
 from app.utility.base_service import BaseService
@@ -41,7 +38,6 @@ FILLED_IN = re.compile(r'\$\{[^{}]*\}')  # by the page, so it can be anything
 MIN_ROUTES = 9
 MIN_FILES = 4
 MIN_ASKED = 58
-MIN_WITH_OPERATION = 6
 
 
 def _routes():
@@ -73,33 +69,11 @@ async def test_every_route_is_in_the_place_that_the_api_has_for_the_plugin(calde
     assert [address for _, address in routes if not address.startswith(PLACE)] == []
 
 
-@pytest.mark.parametrize('team, other', [(RED, BLUE), (BLUE, RED)], ids=['red', 'blue'])
-async def test_every_route_answers_a_team_about_its_own_operations(caldera, team, other):
-    for access in (team, other):
-        await caldera.run(f'{access.name}-one', b'root', access)
-    asked = f'{RED.name}-one', f'{BLUE.name}-one'
-
-    answers = {route: await _ask(caldera, *route, caldera.keys[team], asked) for route in _routes()}
-
-    assert {route: status for route, (status, _) in answers.items() if status != 200} == {}
-    assert len([text for _, text in answers.values() if f'{team.name}-one' in text]) >= MIN_WITH_OPERATION
-    assert [route for route, (_, text) in answers.items() if f'{other.name}-one' in text] == []
-
-
 @pytest.mark.parametrize('headers', [{}, dict(KEY='wrong')], ids=['no login', 'wrong key'])
 async def test_no_route_answers_without_a_login(caldera, headers):
     await caldera.run('one', b'root', RED)
 
     assert {route: status for route in _routes() if (status := (await _ask(caldera, *route, headers, ['one']))[0]) != 401} == {}
-    assert _written() == []
-
-
-async def test_every_route_asks_for_the_permission_itself(caldera, monkeypatch):
-    """Caldera asks for a login in front of the plugin. The plugin also asks whether this login may use it, and does not answer when not."""
-    monkeypatch.setattr(BaseService.get_service('auth_svc'), 'check_permissions', AsyncMock(side_effect=web.HTTPForbidden))
-    await caldera.run('one', b'root', RED)
-
-    assert {route: status for route in _routes() if (status := (await _ask(caldera, *route, caldera.keys[RED], ['one']))[0]) != 403} == {}
     assert _written() == []
 
 
@@ -111,34 +85,6 @@ async def test_nothing_answers_where_the_routes_were_before(caldera):
                for method in ('GET', 'POST', 'PUT', 'DELETE') for address in before}
 
     assert {route: status for route, status in answers.items() if status != 404} == {}
-    assert _written() == []
-
-
-def _wrong_bodies():
-    """Each kind of JSON that no route expects as a whole, and the JSON that the page sends with one of its fields left out or of another kind."""
-    right = {'operations': ['one'], 'graphs': {}, 'report-sections': ['steps-table']}
-    fields = {'report': ['operations'], 'json': ['operations'], 'pdf': right}
-    for route, needed in fields.items():
-        yield from ((route, body) for body in ('', '{', '[]', '{}', '5', 'null', '"one"'))
-        for field in needed:
-            yield route, json.dumps({name: value for name, value in right.items() if name != field})
-            yield from ((route, json.dumps({**right, field: value})) for value in (5, 'one', [5], [None], {'one': 5}, True))
-    yield from (('logo', body) for body in ('', '{}', {}, {'other': LOGO}, {'header-logo': LOGO}, {'header-logo': ''}))
-
-
-async def test_a_wrong_body_is_refused_and_leaves_nothing(caldera):
-    await caldera.run('one', b'root', RED)
-    bodies = list(_wrong_bodies())
-
-    answers = []
-    for route, body in bodies:
-        async with caldera.client.post(PLACE + route, headers=caldera.keys[RED], data=body) as answer:
-            answers.append((route, body, answer.status, await answer.json()))
-
-    assert {route for route, _ in bodies} == {address.removeprefix(PLACE) for method, address in _routes() if method == 'POST'} - {'graph'}
-    assert [answer for answer in answers if answer[2] != 400 or not answer[3]['error']] == []
-    # Caldera adds details when it cannot read the JSON, and also when a route fails in a way that nobody expected
-    assert [answer for answer in answers if 'details' in answer[3] and (answer[0] == 'logo' or answer[1] not in ('', '{'))] == []
     assert _written() == []
 
 

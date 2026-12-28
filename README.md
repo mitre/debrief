@@ -1,12 +1,12 @@
 # Caldera Plugin: Debrief
 
-A plugin for [MITRE Caldera](https://github.com/mitre/caldera)
+A plugin for [Apache Caldera (Incubating)](https://github.com/apache/caldera)
 
 Debrief is a plugin for gathering overall campaign information and analytics for
 operations. It provides a centralized view of operation metadata, network topology
 visualization with replay, the techniques and tactics used, and the facts discovered
 by the operation. The plugin additionally supports the export of campaign information
-and analytics in PDF format.
+and analytics in PDF and JSON format.
 
 ## Network Topology Replay
 
@@ -17,7 +17,7 @@ subnet grouping, pivot point indicators, and discovered host enumeration.
 
 ## PDF Report Generation
 
-Export campaign analytics as a comprehensive PDF including campaign metrics, agent details,
+Export campaign analytics as a PDF including campaign metrics, agent details,
 tactics & techniques with ATT&CK v18 detection strategy mapping, and step output.
 
 ![PDF Report Preview](docs/PDFReportPreview.png)
@@ -28,76 +28,36 @@ tactics & techniques with ATT&CK v18 detection strategy mapping, and step output
 
 - **Network Topology Canvas** — Horizontal subnet columns with OS-specific host icons, pivot indicators, and discovered host visualization
 - **Operation Replay** — Progressive reveal of hosts and network paths as the operation unfolds, with beacon callback animation
-- **Slide-out Host Detail** — Click any host to see steps executed, facts collected, and gathered intel
+- **Slide-out Host Detail** — Click a host with an agent to see its steps, or a discovered host to see the gathered intel
 - **Several Operations** — Add more operations to the selected one: the map, the tabs, the PDF report and the JSON file hold all of them
 - **Steps and Facts** — Every step with its command and output, every fact with its value, who found it and what it leads to
 - **Order of the Tactics** — The tactics and techniques of an operation one after the other, as its steps ran
-- **PDF Report Generation** — Export campaign analytics including topology, statistics, agents, TTPs, and detection strategies
+- **PDF Report Generation** — Export campaign analytics including the attack path graph, statistics, agents, TTPs, and detection strategies
 - **ATT&CK v18 Detection Mapping** — Maps operation techniques to MITRE ATT&CK v18 detection strategies and analytics
 - **Dark Theme UI** — Styled tables and cards matching Caldera's purple theme
 
+## Requirements
+
+* The [requirements of the core framework](https://github.com/apache/caldera#requirements), including Node.js to build the web UI
+* The Python packages in `requirements.txt`
+
+`svglib` draws the graphs in PDF reports. It is licensed under the LGPL 3.0 and is optional: a PDF report has a note in place of each graph until you install it. The Docker images of Caldera include the other packages.
+
 ## Installation
 
-### As a Caldera Submodule (Recommended)
-
-Clone Caldera with the debrief plugin included:
+Debrief comes with Caldera and is enabled by default. Install Caldera as described in the [Installation Guide](https://github.com/apache/caldera#installation), then install the Python packages in the Caldera directory, in your virtual environment:
 
 ```bash
-git clone https://github.com/mitre/caldera.git --recursive
+pip3 install -r plugins/debrief/requirements.txt
 ```
 
-If Caldera is already cloned, add debrief as a plugin:
+Start Caldera with `--build` to build the web UI with the page of the plugin:
 
 ```bash
-cd caldera/plugins
-git clone https://github.com/mitre/debrief.git
+python3 server.py --insecure --build
 ```
 
-### Enable the Plugin
-
-Add `debrief` to the list of enabled plugins in your Caldera configuration file (`conf/local.yml` or `conf/default.yml`):
-
-```yaml
-plugins:
-  - debrief
-```
-
-### Install Python Dependencies
-
-From your Caldera virtual environment:
-
-```bash
-pip install -r plugins/debrief/requirements.txt
-```
-
-`svglib` draws the graphs in PDF reports. It is licensed under the LGPL 3.0, so some Caldera builds, such as the Apache Caldera Docker images, do not install it. Without it, a PDF report is still built, with a note in place of each graph.
-
-### Build the Vue UI
-
-Debrief uses the Magma Vue.js framework. Rebuild Magma to include the debrief plugin UI:
-
-```bash
-cd caldera/plugins/magma
-npm install
-npm run build
-```
-
-Or start Caldera with the `--build` flag:
-
-```bash
-python server.py --insecure --build
-```
-
-> **Note:** Requires Node.js >= 20.19 or >= 22.12 for Vite 7.
-
-### Start Caldera
-
-```bash
-cd caldera
-python server.py --insecure
-```
-
-Navigate to the Caldera UI and click on the **debrief** plugin in the sidebar.
+Log into http://localhost:8888 and click on the **debrief** plugin in the sidebar.
 
 ## Running Tests
 
@@ -112,3 +72,5 @@ python -m pytest tests/ -v
 Plugin configuration options can be set in `plugins/debrief/conf/default.yml`:
 
 - `reportlab_trusted_hosts` — List of trusted hosts for ReportLab SVG rendering (optional)
+
+[Read the full docs](https://caldera.readthedocs.io/en/latest/Plugin-library.html#debrief)

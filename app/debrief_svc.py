@@ -254,6 +254,11 @@ class DebriefService(BaseService):
 
     @staticmethod
     def _get_by_prop_order(chain, prop):
+        """Group the steps of a chain that follow each other and have the same value of `prop`, such as the same tactic.
+        A value that comes back later gets a group of its own. A clean-up step goes into the group before it.
+
+        :return: list of (value, steps) in the order of the chain
+        """
         current = getattr(chain[0].ability, prop)
         ordered = [(current, [chain[0]])]
         for lnk in chain[1:]:
@@ -261,7 +266,7 @@ class DebriefService(BaseService):
                 current = getattr(lnk.ability, prop)
                 ordered.append((current, [lnk]))
             else:
-                next(p for p in ordered if p[0] == current)[1].append(lnk)
+                ordered[-1][1].append(lnk)
         return ordered
 
     @staticmethod

@@ -192,6 +192,17 @@ class TestGetByPropOrder:
         assert len(result) == 1
         assert len(result[0][1]) == 2
 
+    @pytest.mark.parametrize('prop', ['tactic', 'technique_name'])
+    def test_every_order_of_steps_is_kept(self, make_ability, make_link, prop):
+        """Whatever comes back later in the chain, the groups hold the steps in the order of the chain, and two groups
+        that follow each other differ."""
+        for values in itertools.product('abc', repeat=5):
+            chain = [make_link(ability=make_ability(**{prop: value}), unique=str(n), cleanup=0) for n, value in enumerate(values)]
+            groups = DebriefService._get_by_prop_order(chain, prop)
+            assert [link for _, links in groups for link in links] == chain, values
+            assert all(getattr(link.ability, prop) == value for value, links in groups for link in links), values
+            assert all(one[0] != two[0] for one, two in zip(groups, groups[1:])), values
+
     def test_prop_technique_name(self, two_op_chain):
         result = DebriefService._get_by_prop_order(two_op_chain, 'technique_name')
         assert len(result) == 2

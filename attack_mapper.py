@@ -36,6 +36,7 @@ class Attack18Map:
     '''
 
     def __init__(self, idx: Dict[str, Any]):
+        """Keep the tables of the ATT&CK data. idx is the result of index_bundle(); a table that it lacks is empty."""
         self._idx = idx or {}
         self.techniques_by_id = self._idx.get('techniques_by_id', {})
         self.strategies_by_tid = self._idx.get('strategies_by_tid', {})
@@ -43,19 +44,28 @@ class Attack18Map:
 
     # ------------------------------ Public ----------------------------------
     def get_strategies(self, tid):
+        """Return the detection strategies of the technique with exactly the ID tid, or an empty list."""
         return self.strategies_by_tid.get(tid, [])
 
     def get_parent_strategies(self, tid: str) -> List[Dict[str, Any]]:
+        """Return the detection strategies of the parent of a sub-technique. For a tid without a parent they are its own."""
         parent_tid = _parent_tid((tid or '').strip().upper())
         return self.get_strategies(parent_tid)
 
     def get_analytics(self, tid: str, platform: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return the analytics of a technique.
+
+        :param tid: ID of the technique, in capitals or not
+        :param platform: only those for this platform, and those that name none; None for all
+        :return: list of analytics, empty if there is none
+        """
         key = (tid or '').strip().upper()
         all_an = self._idx.get('analytics_by_tid', {}).get(key, [])
         if platform:
             p = platform.lower()
 
             def _match(row):
+                """Tell if the analytic in row is for the platform, or names no platform."""
                 plats = (row.get('platforms') or [])
                 prim = (row.get('platform') or '')
                 return (p in plats) or (prim in ('', None, p))
@@ -63,11 +73,18 @@ class Attack18Map:
         return all_an
 
     def get_parent_analytics(self, tid: str, platform: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return the analytics of the parent of a sub-technique, see get_analytics(). For a tid without a parent they are its own.
+
+        :param tid: ID of the technique
+        :param platform: only those for this platform; None for all
+        """
         parent_tid = _parent_tid((tid or '').strip().upper())
         return self.get_analytics(parent_tid, platform=platform)
 
 
 class NormalizeAnalyticException(Exception):
+    """An analytic of the ATT&CK data has no ID of the form AN0001 in its references or its name."""
+
     pass
 
 
@@ -75,6 +92,14 @@ class NormalizeAnalyticException(Exception):
 # Fetch & Cache
 # ----------------------------------------------------------------------------
 async def fetch_and_cache(session_get, url=DEFAULT_URL, path=CACHE_PATH, timeout=aiohttp.ClientTimeout(total=30)):
+    """Download the ATT&CK data, unless the file is there already.
+
+    :param session_get: get() of an aiohttp session
+    :param url: address of the data
+    :param path: file that makes the download unnecessary if it exists; its folder is created
+    :param timeout: time limit of the download
+    :raises RuntimeError: If the answer is empty or has another status than 200
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     if not os.path.exists(path):
         async with session_get(url, timeout=timeout) as resp:
@@ -338,6 +363,7 @@ def get_attack18() -> Attack18Map:
 # ----------------------------------------------------------------------------
 
 def _parent_tid(tid: str) -> str:
+    """Return the ID of the technique that tid belongs to, in capitals: T1547 for t1547.001. An ID without a part behind a dot stays, and None gives an empty text."""
     return (tid or '').split('.')[0].upper() if tid else ''
 
 
@@ -372,6 +398,7 @@ def _revoked_replacements(bundle: Dict[str, Any], active: Dict[str, str]) -> Dic
 
 
 def _extract_tid(o: Dict[str, Any]) -> Optional[str]:
+    """Return the technique ID, such as T1041, of an object o of the ATT&CK data, or None if its references have none."""
     for ref in o.get('external_references', []) or []:
         if ref.get('source_name') == 'mitre-attack' and str(ref.get('external_id', '')).startswith('T'):
             return ref.get('external_id')
@@ -382,6 +409,13 @@ def _normalize_analytic(
     a: Dict[str, Any],
     data_components_by_id: Dict[str, Dict[str, Any]]
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Bring an analytic of the ATT&CK data into the form that the report uses.
+
+    :param a: the analytic
+    :param data_components_by_id: data components by their ID in the data
+    :return: the row of the analytic with its AN number, platforms and text, and a list of its log sources with name, channel and data component
+    :raises NormalizeAnalyticException: If the analytic has no AN number
+    """
     # keep both primary and full list for better per-OS filtering downstream
     plats = a.get('x_mitre_platforms') or a.get('platform') or []
     if isinstance(plats, str):

@@ -15,7 +15,12 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection
 
 
 class DebriefReportSection(BaseReportSection):
+    """The section of the PDF report that lists the ATT&CK v18 detection strategies for the techniques of an operation.
+    Debrief finds it by the name of the class and calls generate_section_elements for a report.
+    """
+
     def __init__(self):
+        """Set the texts of the section, the widths of the eight columns and the style of a cell."""
         super().__init__()
         self.id = 'ttps-detections'
         self.display_name = 'Detection Strategies'
@@ -50,6 +55,7 @@ class DebriefReportSection(BaseReportSection):
         )
 
     def _section_band(self, title_text: str):
+        """Build the maroon band above the section, as wide as the table. The title_text is read as ReportLab markup, so escape names in it."""
         red = colors.maroon
         band = Table([[Paragraph(title_text, self.styles['Heading2'])]],
                      colWidths=[self.DATA_FULL_WIDTH], hAlign='CENTER', splitInRow=1)
@@ -67,6 +73,7 @@ class DebriefReportSection(BaseReportSection):
         return band
 
     def _p(self, text: str):
+        """Make the paragraph for one cell of the table. The text is shown as it is, without markup; None gives an empty cell."""
         text = escape(str(text or ''))
         return Paragraph(text, self.cell_style)
 
@@ -181,6 +188,12 @@ class DebriefReportSection(BaseReportSection):
 
     @staticmethod
     def _get_op_platforms_and_tids(operation, paw_to_platform):
+        """Collect the techniques that an operation has used, and on which platforms. Cleanup links do not count.
+
+        :param operation: Operation whose chain is read
+        :param paw_to_platform: Platform of each agent by its paw
+        :return: Two values: the set of platforms by technique id, and the set of all technique ids; ids have upper case, platforms lower case
+        """
         tid_to_platforms = defaultdict(set)
         tids = set()
 
@@ -201,6 +214,11 @@ class DebriefReportSection(BaseReportSection):
         return (tid_to_platforms, tids)
 
     def _get_technique_detection_refs(self, tid):
+        """Find the detection strategies for a technique; for a sub-technique that has none, those of its parent.
+
+        :param tid: Technique id, such as T1059.001
+        :return: List of references as _build_detection_refs makes them; empty if there are none
+        """
         # Try each exact sub-technique first; fall back to parent if none hit
         refs = self._build_detection_refs(tid)
         if not refs:
@@ -213,6 +231,12 @@ class DebriefReportSection(BaseReportSection):
         return refs
 
     def _build_det_appendix_rows(self, ref, platforms):
+        """Build the rows of the table for one detection strategy: two header rows, then one for each analytic, data component and mutable element.
+
+        :param ref: Reference from _build_detection_refs; its `det_id` and `tid` are used
+        :param platforms: Platforms whose analytics are listed, in this order
+        :return: The rows, and the set of the analytic ids in them
+        """
         det_id = ref['det_id']
         tid = ref['tid']
 
@@ -309,6 +333,12 @@ class DebriefReportSection(BaseReportSection):
         return rows, an_ids
 
     def _generate_detection_appendix(self, operation, paw_to_platform):
+        """Build the pages of one operation: a header and a table for each detection strategy of each technique, in the order of the ids.
+
+        :param operation: Operation whose techniques are listed
+        :param paw_to_platform: Platform of each agent by its paw
+        :return: List of ReportLab flowables; a technique without a strategy is left out, with a warning in the log
+        """
         flows = []
         self._ensure_styles()
 
@@ -361,6 +391,13 @@ class DebriefReportSection(BaseReportSection):
         return flows
 
     def _build_det_header_block(self, det_id: str, det_name: str, an_ids: list[str]):
+        """Build the header above the table of a detection strategy, with an anchor that links in the report can lead to.
+
+        :param det_id: Id of the strategy, such as DET0001
+        :param det_name: Its name, read as ReportLab markup
+        :param an_ids: Ids of the analytics in the table, shown as a range
+        :return: List of ReportLab flowables: the anchor and the header
+        """
         self._ensure_styles()
         flows = []
 

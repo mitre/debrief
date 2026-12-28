@@ -13,7 +13,10 @@ EXCEEDS_MSG = '... <font color="maroon"><i>(Value exceeds table cell character l
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with a table of facts for each operation: value, score, source, and the commands that found them."""
+
     def __init__(self):
+        """Set the name, title and description of the section, and its log. The title has a place for the name of the operation."""
         super().__init__()
         self.id = 'facts-table'
         self.display_name = 'Operation Facts Table'
@@ -27,6 +30,12 @@ class DebriefReportSection(BaseReportSection):
         self.log = logging.getLogger('DebriefFactsTable')
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build a title and a table of facts for each operation.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; operations, agents and selected_sections are used here
+        :return: list of flowables, empty without operations in kwargs
+        """
         flowable_list = []
         if 'operations' in kwargs:
             operations = kwargs.get('operations', [])
@@ -42,10 +51,17 @@ class DebriefReportSection(BaseReportSection):
         return flowable_list
 
     def _origin_name(self, f):
+        """Return the name of the origin of the fact f, such as IMPORTED, or None if it has none. An origin without a name is read from its text."""
         ot = getattr(f, 'origin_type', None)
         return getattr(ot, 'name', None) or (str(ot).split('.')[-1].split(':')[0].strip('>') if ot else None)
 
     def _generate_fact_table_cmd(self, curr_fact, link_by_id):
+        """Return the commands of the steps that found a fact, as markup with one command per line.
+
+        :param curr_fact: the fact
+        :param link_by_id: steps of the operation by ID
+        :return: the commands, or "No Command" with the origin of the fact
+        """
         origin = (self._origin_name(curr_fact) or '').upper()
         commands = set()
         for lid in (getattr(curr_fact, 'links', []) or []):
@@ -58,6 +74,16 @@ class DebriefReportSection(BaseReportSection):
         return '<br />'.join(sorted(escape(c) for c in commands if c)) if commands else f'No Command ({origin or "UNKNOWN"})'
 
     def _generate_fact_source_cell(self, curr_fact, linked_paws, link_by_id, op_source_id, trait, white_traits):
+        """Return the text for the source of a fact: White Card, Imported, or the agents that found it. If none of these is known: its source ID, shortened.
+
+        :param curr_fact: the fact
+        :param linked_paws: paws that stand in the table of agents, so they become links
+        :param link_by_id: steps of the operation by ID
+        :param op_source_id: ID of the fact source of the operation
+        :param trait: trait of the fact, as the table shows it
+        :param white_traits: traits that count as White Card if they come from that fact source
+        :return: markup for the cell
+        """
         source_cell = None
         fact_source_id = str(getattr(curr_fact, 'source', '') or '')
         origin = (self._origin_name(curr_fact) or '').upper()
@@ -97,6 +123,14 @@ class DebriefReportSection(BaseReportSection):
         return source_cell
 
     def _generate_fact_table_row(self, curr_fact, linked_paws, link_by_id, op_source_id, white_traits):
+        """Return the cells of one fact: trait, value, score, source and commands, as markup. A long value is cut at TABLE_CHAR_LIMIT.
+
+        :param curr_fact: the fact
+        :param linked_paws: paws that stand in the table of agents
+        :param link_by_id: steps of the operation by ID
+        :param op_source_id: ID of the fact source of the operation
+        :param white_traits: traits that count as White Card
+        """
         # --- fields ---
         trait = escape((getattr(curr_fact, 'trait', '') or '').replace('\n', '').replace('\r', ''))
         raw_value = getattr(curr_fact, 'value', '')
@@ -118,6 +152,14 @@ class DebriefReportSection(BaseReportSection):
         return [trait, val_cell, escape(str(score)), source_cell, command_value]
 
     async def _generate_facts_table(self, operation, selected_sections, agents=None, whitecard_metrics=None):
+        """Build the table with all facts of an operation.
+
+        :param operation: the operation
+        :param selected_sections: names of the sections in the report; the paws become links only if agents is one of them
+        :param agents: agents in the table of agents
+        :param whitecard_metrics: dictionaries with the trait of each fact that counts as White Card, or None
+        :return: the table
+        """
         # Only an agent that stands in the agents table can be linked to: a link without a target stops the report
         linked_paws = {a.paw for a in agents or []} if 'agents' in (selected_sections or []) else set()
         self.log.debug(f'[FACTS] linked_paws={linked_paws} selected_sections={list(selected_sections or [])}')

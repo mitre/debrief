@@ -2,7 +2,10 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection, P
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with the graph of the facts that the operations found."""
+
     def __init__(self):
+        """Set the name, title and description of the section."""
         super().__init__()
         self.id = 'fact-graph'
         self.display_name = 'Fact Graph'
@@ -13,6 +16,12 @@ class DebriefReportSection(BaseReportSection):
                            'are included in the graph. Larger operations may have their fact count limited for readability.'
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build the section with the graph of the facts.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; graph_files has the path of each SVG file by name, here fact is used
+        :return: list of flowables, empty if the report has no such graph
+        """
         flowable_list = []
         path = kwargs.get('graph_files', {}).get('fact')
         if path:

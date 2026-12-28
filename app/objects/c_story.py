@@ -9,16 +9,29 @@ from reportlab.platypus import Paragraph, Spacer, PageBreak, Image
 
 
 class Story:
+    """The content of a PDF report, collected part by part, and what each page shows at its top and bottom."""
+
     _header_logo_path = None
 
     def __init__(self):
         self.story_arr = []
 
     def append(self, data, spacing=12):
+        """Add a part to the report.
+
+        :param data: flowable of ReportLab
+        :param spacing: empty space below it, in points
+        """
         self.story_arr.append(data)
         self.story_arr.append(Spacer(1, spacing))
 
     def append_text(self, text, style, space):
+        """Add a paragraph to the report.
+
+        :param text: plain text; signs of markup in it are shown as they are
+        :param style: paragraph style
+        :param space: empty space below it, in points
+        """
         self.story_arr.append(Paragraph(html.escape(text), style))
         self.story_arr.append(Spacer(1, space))
 
@@ -49,6 +62,11 @@ class Story:
 
     @staticmethod
     def header_footer_first(canvas, doc):
+        """Draw the top and bottom of a first page: the Caldera logo, the logo that the user chose, a line, and the page number. A landscape page has only the number.
+
+        :param canvas: canvas of the page
+        :param doc: the document, for its margins
+        """
         canvas.saveState()
 
         page_w, page_h = canvas._pagesize
@@ -81,6 +99,11 @@ class Story:
 
     @staticmethod
     def header_footer_rest(canvas, doc):
+        """Draw the top and bottom of every page after the first: title, line, the logo that the user chose, and the page number. A landscape page has only the number.
+
+        :param canvas: canvas of the page
+        :param doc: the document, for its margins
+        """
         canvas.saveState()
 
         page_w, page_h = canvas._pagesize
@@ -112,6 +135,12 @@ class Story:
 
     @staticmethod
     def draw_header_logo(canvas, doc, logo_path):
+        """Draw a logo in the upper right corner of a page, 2.5 by 0.75 inches.
+
+        :param canvas: canvas of the page
+        :param doc: the document, not used here
+        :param logo_path: path of the picture
+        """
         page_w, page_h = canvas._pagesize
         im = Image(logo_path, 2.5 * inch, 0.75 * inch)
         im.drawOn(canvas, page_w - im.drawWidth - 10,
@@ -146,6 +175,10 @@ class Story:
 
     @staticmethod
     def adjust_icon_svgs(path):
+        """Make the icons of a graph fit for the report, and write the file again: put the icons into the picture itself, and set the width of others by their shape.
+
+        :param path: path of the SVG file, which is changed
+        """
         parser = ET.XMLParser(
             resolve_entities=False,
             no_network=True,
@@ -216,6 +249,11 @@ class Story:
 
     @staticmethod
     def get_table_object(val, escape_html=True):
+        """Return a value as a paragraph for a table cell.
+
+        :param val: text, list of texts (one per line), or dictionary with a list of texts for each heading; any other value gives None
+        :param escape_html: False if val is markup already
+        """
         style = Story._TABLE_STYLE
         if type(val) is str:
             escaped = html.escape(val) if escape_html else val

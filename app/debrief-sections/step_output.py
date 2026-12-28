@@ -16,7 +16,10 @@ _OUTPUT_STYLE = ParagraphStyle(name='StepOutput', fontSize=8, wordWrap='CJK')
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with the output of each step, one table for each operation. An operation without output is left out."""
+
     def __init__(self):
+        """Set the name, title and description of the section, and its log. The title has a place for the name of the operation."""
         super().__init__()
         self.id = 'step-output'
         self.display_name = 'Step Output'
@@ -27,6 +30,12 @@ class DebriefReportSection(BaseReportSection):
         self.log = logging.getLogger('DebriefStepOutput')
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build a title and a table of outputs for each operation that has any.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; operations and file_svc, which reads the result files, are used here
+        :return: list of flowables, empty if there is no output
+        """
         flowable_list = []
         if 'operations' not in kwargs:
             return flowable_list
@@ -46,6 +55,12 @@ class DebriefReportSection(BaseReportSection):
         return flowable_list
 
     def _generate_output_table(self, operation, file_svc):
+        """Build the table with one row for each step that has output: step, status, agent and output.
+
+        :param operation: the operation
+        :param file_svc: service that reads the result files
+        :return: the table, or None if no step has output
+        """
         data = [['Step', 'Status', 'Agent', 'Output']]
         for link in operation.chain:
             output_html = self._get_output(link, file_svc)
@@ -81,6 +96,13 @@ class DebriefReportSection(BaseReportSection):
 
     @staticmethod
     def _read_stdout(link, file_svc):
+        """Return the text that a step printed, without white space at its ends.
+
+        :param link: the step
+        :param file_svc: service that reads the result file
+        :return: the stdout in the file, or the whole content if the file has only the bare output
+        :raises FileNotFoundError: if the step has no result file
+        """
         raw = file_svc.read_result_file(link.unique)
         result = json.loads(link.decode_bytes(raw))
         if isinstance(result, dict) and isinstance(result.get('stdout'), str):

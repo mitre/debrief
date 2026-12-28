@@ -2,6 +2,8 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection, P
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with the graph of the techniques in the order in which the operations used them."""
+
     def __init__(self):
         super().__init__()
         self.id = 'technique-graph'
@@ -11,6 +13,12 @@ class DebriefReportSection(BaseReportSection):
                            'explains the technical method or the "how" of a step.'
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build the section with the graph of the techniques.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; graph_files has the path of each SVG file by name, here technique is used
+        :return: list of flowables, empty if the report has no such graph
+        """
         flowable_list = []
         path = kwargs.get('graph_files', {}).get('technique')
         if path:

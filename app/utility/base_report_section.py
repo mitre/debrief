@@ -27,12 +27,20 @@ class ReportTable(Table):
     """A table that breaks between its rows, and inside a row only when that row does not fit on a page of its own."""
 
     def split(self, availWidth, availHeight):
+        """Break the table for the space that is left. A row is broken inside only if it is too high for a page together with the heading rows above it.
+
+        :param availWidth: width that is left, in points
+        :param availHeight: height that is left, in points
+        :return: list of the parts, as ReportLab expects it
+        """
         self._calc(availWidth, availHeight)
         self.splitInRow = int(sum(self._rowHeights[:self.repeatRows + 1]) > PORTRAIT_CONTENT_HEIGHT)
         return super().split(availWidth, availHeight)
 
 
 class BaseReportSection:
+    """Base of all sections of the report: title, description, and helpers for graphs and tables. A section sets its texts and has generate_section_elements()."""
+
     _status_names = {
         0: 'success',
         -2: 'discarded',
@@ -44,6 +52,7 @@ class BaseReportSection:
     }
 
     def __init__(self):
+        """Set texts that every section replaces with its own, and get the ATT&CK data for the detections."""
         self.id = 'base-section-template'
         self.display_name = 'Base Section Template'
         self.description = 'Base class for debrief report section'
@@ -97,6 +106,13 @@ class BaseReportSection:
 
     @staticmethod
     def generate_table(data, col_widths, escape_html=True):
+        """Build a table in the look of the report, with its heading repeated on every page. A cell text over MAX_CELL_TEXT is cut.
+
+        :param data: rows, the first one is the heading; the other rows are changed to paragraphs in place
+        :param col_widths: width of each column, in points
+        :param escape_html: False if the texts are markup already
+        :return: the table
+        """
         # Preserve pre-built Paragraph objects (e.g. cells with intentional markup)
         processed_rows = []
         for row in data[1:]:

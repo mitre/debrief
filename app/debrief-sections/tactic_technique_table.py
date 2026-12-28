@@ -11,7 +11,10 @@ from plugins.debrief.app.debrief_svc import DebriefService
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with a table of the tactics: their techniques, the abilities that used them, and the detection strategies of ATT&CK."""
+
     def __init__(self):
+        """Set the name and title of the section, and its log. It has no description."""
         super().__init__()
         self.id = 'tactic-technique-table'
         self.display_name = 'Tactic and Technique Table'
@@ -21,6 +24,12 @@ class DebriefReportSection(BaseReportSection):
 
     # ---------- Report generation ----------
     async def generate_section_elements(self, styles, **kwargs):
+        """Build the title and the table of tactics. Keeps the styles in the section, because the table is built with them.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; operations and selected_sections are used here; with ttps-detections in the report the detections become links
+        :return: list with one group of flowables, empty without operations in kwargs
+        """
         self.tt_body = ParagraphStyle(
             name='tt-body',
             parent=styles['Normal'],
@@ -53,6 +62,12 @@ class DebriefReportSection(BaseReportSection):
     # Use child technique strategies first; fallback to parent strategies.
     # Only DETs present in ATT&CK strategies are allowed.
     def _generate_ttp_detection_info(self, tid, include_det_links):
+        """Return the detection strategies of a technique for its cell. If a sub-technique has none, those of its parent stand there, with the ID of the parent.
+
+        :param tid: ID of the technique
+        :param include_det_links: whether they become links to the section with the detections
+        :return: list of markup, one entry for each strategy, or only a dash if there is none
+        """
         # --- Child technique strategies ---
         ptid = (tid or '').split('.')[0].strip().upper()
         strategies = self._a18.get_strategies(tid) or []

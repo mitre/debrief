@@ -6,6 +6,8 @@ from plugins.debrief.app.utility.operation_agents import agents_of
 
 
 class DebriefService(BaseService):
+    """Turns operations into the data of the Debrief page and report: graphs of nodes and links for D3, the network map, and tactics with their techniques."""
+
     def __init__(self, services):
         self.services = services
         self.app_svc = services.get('app_svc')
@@ -18,6 +20,11 @@ class DebriefService(BaseService):
         return {k: v for k, v in self.get_config().items() if k.startswith('app.') and k not in CONTACT_SECRETS}
 
     async def build_steps_d3(self, operation_ids):
+        """Build the graph of the steps: the server, and for each operation its agents and its links in the order of the chain, cleanup included.
+
+        :param operation_ids: ids of the operations; one that does not exist is left out
+        :return: dictionary with the lists nodes and links
+        """
         graph_output = dict(nodes=[], links=[])
         id_store = dict(c2=0)
         graph_output['nodes'].append(dict(name="C2 Server", type='c2', label='server', id=0, img='server',
@@ -69,6 +76,11 @@ class DebriefService(BaseService):
         return graph_output
 
     async def build_attackpath_d3(self, operation_ids):
+        """Build the graph that shows which step on which agent started another agent.
+
+        :param operation_ids: ids of the operations; only their agents and steps are shown
+        :return: dictionary with the lists nodes and links
+        """
         graph_output = dict(nodes=[], links=[])
         id_store = dict(c2=0)
         graph_output['nodes'].append(dict(name="C2 Server", type='c2', label='server', id=0, img='server',
@@ -101,6 +113,12 @@ class DebriefService(BaseService):
         return graph_output
 
     async def build_fact_d3(self, operation_ids):
+        """Build the graph of the facts of operations and the relationships between them. A fact that no other one leads to hangs on its operation.
+
+        :param operation_ids: ids of operations that exist
+        :return: dictionary with the lists nodes and links
+        :raises IndexError: there is no operation with one of the ids
+        """
         graph_output = dict(nodes=[], links=[])
         id_store = dict(default=0)
 
@@ -157,6 +175,13 @@ class DebriefService(BaseService):
         return await self._build_prop_d3(operation_ids, 'technique_name')
 
     async def _build_prop_d3(self, operation_ids, prop):
+        """Build a graph of each operation in which steps that follow each other with the same tactic or technique share a node.
+
+        :param operation_ids: ids of operations that exist
+        :param prop: attribute of an ability to group by, 'tactic' or 'technique_name'
+        :return: dictionary with the lists nodes and links
+        :raises IndexError: there is no operation with one of the ids
+        """
         graph_output = dict(nodes=[], links=[])
         id_store = dict(default=0)
 
@@ -186,6 +211,12 @@ class DebriefService(BaseService):
 
     @staticmethod
     def _add_agents_to_d3(agents, id_store, graph_output):
+        """Add a node for each agent that the graph does not have yet, with a link from the server, whose node has the id 0.
+
+        :param agents: the agents to add
+        :param id_store: {'agent' and the unique name of the agent: id of its node}; new agents are added
+        :param graph_output: the graph with the lists nodes and links, which is extended
+        """
         for agent in agents:
             if 'agent' + agent.unique not in id_store.keys():
                 id_store['agent' + agent.unique] = max(id_store.values()) + 1
@@ -199,6 +230,12 @@ class DebriefService(BaseService):
 
     @staticmethod
     def generate_ttps(operations, key_by_tid=False):
+        """Collect the tactics that operations used, with their techniques and steps. Cleanup steps are left out.
+
+        :param operations: the operations
+        :param key_by_tid: True for techniques as {id: name}, as the report needs them, False for {name: id}
+        :return: {tactic: dictionary with name, techniques and steps, the ability names by operation name}, sorted by tactic
+        """
         ttps = dict()
         for op in operations:
             for link in op.chain:
@@ -212,6 +249,14 @@ class DebriefService(BaseService):
 
     @staticmethod
     def _generate_new_tactic_entry(operation, tactic_name, link, key_by_tid=False):
+        """Make the entry of a tactic from the first step that has it.
+
+        :param operation: the operation of the step
+        :param tactic_name: the tactic, '' if the ability has none
+        :param link: the step
+        :param key_by_tid: True for techniques as {id: name}, False for {name: id}
+        :return: dictionary with name, techniques and steps, the ability names by operation name
+        """
         exact_tid = (link.ability.technique_id or '').strip().upper()
         return dict(
             name=tactic_name,
@@ -221,6 +266,13 @@ class DebriefService(BaseService):
 
     @staticmethod
     def _update_tactic_entry(tactic_entry_dict, op_name, link, key_by_tid=False):
+        """Add the technique and the ability of a step to the entry of its tactic, each only once.
+
+        :param tactic_entry_dict: the entry from _generate_new_tactic_entry, which is changed
+        :param op_name: name of the operation of the step
+        :param link: the step
+        :param key_by_tid: as when the entry was made: True for techniques as {id: name}, False for {name: id}
+        """
         technique_info = tactic_entry_dict['techniques']
         step_info = tactic_entry_dict['steps']
         exact_tid = (link.ability.technique_id or '').strip().upper()

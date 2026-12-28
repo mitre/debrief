@@ -8,6 +8,8 @@ from plugins.debrief.app.objects.c_story import Story
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with numbers over all operations, and a table with the state, planner, objective and end of each one."""
+
     def __init__(self):
         super().__init__()
         self.id = 'statistics'
@@ -21,6 +23,12 @@ class DebriefReportSection(BaseReportSection):
                            'operation, with the operation completing should all goals be met.'
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build the summary over all operations and the table with one row for each.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; operations is used here
+        :return: list of flowables, empty without operations in kwargs
+        """
         flowable_list = []
         if 'operations' not in kwargs:
             return flowable_list

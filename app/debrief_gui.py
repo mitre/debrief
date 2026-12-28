@@ -28,7 +28,13 @@ TOP_MARGIN = BOTTOM_MARGIN = 72   # 1.0 inch
 
 @for_all_public_methods(check_authorization)
 class DebriefGui(BaseWorld):
+    """The web requests of the Debrief page: data for its report and graphs, the PDF and JSON files, and the logos. The enable() of the plugin ties them to their addresses."""
+
     def __init__(self, services):
+        """Prepares the page, makes reportlab, PIL and svglib log less, and sets the hosts that reportlab may load from (reportlab_trusted_hosts).
+
+        :param services: services of the server by name; uses auth_svc, data_svc, file_svc and knowledge_svc
+        """
         self.services = services
         self.debrief_svc = DebriefService(services)
         self.auth_svc = services.get('auth_svc')
@@ -57,6 +63,7 @@ class DebriefGui(BaseWorld):
 
     @staticmethod
     def _holds_texts(value, kind):
+        """True if value is None, or is of kind (list or dict) and holds only texts; of a dict the values count."""
         return value is None or isinstance(value, kind) and all(isinstance(text, str) for text in (value.values() if kind is dict else value))
 
     async def _read(self, request, **fields):
@@ -71,6 +78,7 @@ class DebriefGui(BaseWorld):
         return {**data, **{name: data[name] or kind() for name, kind in fields.items()}}
 
     async def report_sections(self, request):
+        """Answer request with the sections that a report can have, as key and name, sorted by name. They are looked up anew in all enabled plugins."""
         try:
             plugins = await self.data_svc.locate('plugins', match=dict(enabled=True))
             self._load_report_sections(plugins)
@@ -81,6 +89,12 @@ class DebriefGui(BaseWorld):
         return web.json_response(dict(report_sections=report_sections))
 
     async def report(self, request):
+        """Answer with the data of the page: the chosen operations, their agents, and their techniques and steps by tactic.
+
+        :param request: JSON body with `operations`, a list of ids; ids the sender has no access to are left out
+        :return: JSON with operations, agents and ttps
+        :raises HTTPBadRequest: `operations` is missing or no list of texts
+        """
         data = await self._read(request, operations=list)
         operations = [o for o in await self.data_svc.locate('operations', match=await self._get_access(request))
                       if str(o.id) in data['operations']]
@@ -90,6 +104,7 @@ class DebriefGui(BaseWorld):
         return web.json_response(dict(operations=op_displays, agents=agents, ttps=ttps))
 
     async def topology(self, request):
+        """Answer with the network map of the operations that request names in its query (`operations`, ids with commas between them), or with status 500 if it cannot be built."""
         try:
             op_ids = await self._requested_operation_ids(request)
             topo = await self.debrief_svc.build_topology(op_ids)
@@ -99,6 +114,11 @@ class DebriefGui(BaseWorld):
             return web.json_response({'error': 'Error building topology'}, status=500)
 
     async def graph(self, request):
+        """Answer with the data for one graph of the page.
+
+        :param request: its query has `type` (steps, attackpath, fact, tactic or technique) and `operations`, ids with commas between them
+        :return: JSON of the graph; status 400 for an unknown type, 500 if it cannot be built
+        """
         graphs = {
             'steps': self.debrief_svc.build_steps_d3,
             'attackpath': self.debrief_svc.build_attackpath_d3,
@@ -119,6 +139,12 @@ class DebriefGui(BaseWorld):
             return web.json_response({'error': 'internal error'}, status=500)
 
     async def download_pdf(self, request):
+        """Build the report of the chosen operations as a PDF file. The pictures it uses are kept as files only meanwhile.
+
+        :param request: JSON body with `operations` (ids), `graphs` (name to SVG in base64), `report-sections` (keys) and, if wanted, `header-logo` (file name)
+        :return: JSON with filename and pdf_bytes, the file as text; status 400 without operations or for an unknown logo, 500 if the report cannot be built
+        :raises HTTPBadRequest: one of the first three is missing or of another kind
+        """
         data = await self._read(request, **{'operations': list, 'graphs': dict, 'report-sections': list})
         svg_data = data['graphs']
         header_logo_filename = data.get('header-logo')
@@ -150,6 +176,12 @@ class DebriefGui(BaseWorld):
             self._clean_downloads()
 
     async def download_json(self, request):
+        """Answer with the full reports of the chosen operations, with the output of their commands.
+
+        :param request: JSON body with `operations`, a list of ids; ids the sender has no access to are left out
+        :return: JSON with filename and json_bytes, the list of reports; only a text if no id was sent
+        :raises HTTPBadRequest: `operations` is missing or no list of texts
+        """
         data = await self._read(request, operations=list)
         if data['operations']:
             operations = [await o.report(file_svc=self.file_svc, data_svc=self.data_svc, output=True) for o in
@@ -160,18 +192,25 @@ class DebriefGui(BaseWorld):
         return web.json_response('No operations selected')
 
     def _logos(self):
+        """List the names of the uploaded logo files. Names with a dot in front are left out."""
         uploaded_logos_dir = os.path.relpath(os.path.join(self.uploads_dir, 'header-logos'))
         return [filename for filename in os.listdir(uploaded_logos_dir) if os.path.isfile(
             os.path.relpath(os.path.join(uploaded_logos_dir, filename))
         ) and not filename.startswith('.')]
 
     async def all_logos(self, request):
+        """Answer request with `logos`, the names of the uploaded logos that a report can have in its header."""
         return web.json_response(dict(logos=self._logos()))
 
     _MAX_LOGO_SIZE = 5 * 1024 * 1024  # 5 MB
     _ALLOWED_LOGO_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.gif', '.svg', '.webp'}
 
     async def upload_logo(self, request):
+        """Store a picture for the header of reports. One with the same name is replaced.
+
+        :param request: form with the file in `header-logo`; its size and file extension are checked
+        :return: JSON with the filename under which it is stored; status 400 for a file that is not accepted, 500 if it cannot be saved
+        """
         data = await request.post()
         logo_file_info = data.get('header-logo')
         if not isinstance(logo_file_info, web.FileField):
@@ -192,6 +231,12 @@ class DebriefGui(BaseWorld):
         return web.json_response({'filename': sanitized_filename})
 
     def _save_uploaded_image(self, filename, content):
+        """Write a logo into the upload folder, over one of the same name.
+
+        :param filename: name of the file, without a folder
+        :param content: the file as bytes
+        :raises ValueError: the name leads to another folder
+        """
         upload_dir = os.path.realpath(os.path.join(self.uploads_dir, 'header-logos'))
         filepath = os.path.realpath(os.path.join(upload_dir, filename))
         if not filepath.startswith(upload_dir):
@@ -234,11 +279,22 @@ class DebriefGui(BaseWorld):
         return [agent for paw, agent in agents_of(operations).items() if paw in executed_paws]
 
     def _pretty_name(self, trait: str) -> str:
+        """Make a title from the name of a fact: the trait 'server.malicious.url' becomes 'Server Malicious Url'."""
         # fallback pretty name when no explicit name is present
         # examples: 'server.malicious.url' -> 'Server Malicious Url'
         return ' '.join(p.capitalize() for p in str(trait).replace('_', '.').split('.') if p)
 
     async def _build_pdf(self, operations, agents, filename, sections, header_logo_path):
+        """Put the report together: cover, statistics, the other sections in the order given, and the detections last, on landscape pages.
+
+        :param operations: operations in the report
+        :param agents: agents that got a step in them
+        :param filename: title of the document
+        :param sections: keys of the sections wanted; hidden and unknown ones are left out
+        :param header_logo_path: path of the logo for the header, None for none
+        :return: the PDF file as text
+        :raises Exception: any error of a section or of reportlab, after it was logged
+        """
         if not self._a18:
             self._a18 = get_attack18()  # lazy load Attack18Map
 
@@ -385,12 +441,17 @@ class DebriefGui(BaseWorld):
 
     @staticmethod
     def _sanitize_filename(filename):
+        """Make the name of an uploaded file safe: no folder, only letters, digits, '-', '_' and '.', and no dot in front. filename can become ''."""
         _, split_name = os.path.split(filename)
         cleaned = re.sub(r'(?u)[^-\w._]', '', split_name).strip().lstrip('.')  # a name with a dot in front is not in the list of logos
         return re.sub(r'\s+', '_', cleaned)
 
     @staticmethod
     def _save_svgs(svgs):
+        """Write the graphs from the page as files into the downloads folder of the plugin, where _build_pdf() finds them.
+
+        :param svgs: name of the graph to its SVG in base64; of a name only letters, digits, '-' and '_' are kept, and one without any is skipped
+        """
         save_location = os.path.realpath('./plugins/debrief/downloads/')
         for filename, svg_bytes in svgs.items():
             safe_name = re.sub(r'[^A-Za-z0-9_-]', '', filename)
@@ -421,13 +482,16 @@ class UseTemplateMarker(Flowable):
     '''A zero-size flowable that signals a page-template switch.'''
 
     def __init__(self, name: str):
+        """Goes into the story in front of a page break. name is the id of the page template for the next page."""
         super().__init__()
         self.name = name
 
     def wrap(self, *args, **kwargs):
+        """Tells reportlab that the marker takes no room: width and height are 0, whatever space args and kwargs offer."""
         return (0, 0)
 
     def draw(self):
+        """Draws nothing. TemplateSwitchDoc.afterFlowable() does the work of the marker."""
         pass
 
 
@@ -435,13 +499,16 @@ class LockTemplateMarker(Flowable):
     '''Locks the page template for all subsequent pages.'''
 
     def __init__(self, name: str):
+        """Goes into the story where the lock starts. name is the id of the page template for all pages after it."""
         super().__init__()
         self.name = name
 
     def wrap(self, *args, **kwargs):
+        """Tells reportlab that the marker takes no room: width and height are 0, whatever space args and kwargs offer."""
         return (0, 0)
 
     def draw(self):
+        """Draws nothing. TemplateSwitchDoc.afterFlowable() does the work of the marker."""
         pass
 
 
@@ -449,6 +516,7 @@ class TemplateSwitchDoc(SimpleDocTemplate):
     '''SimpleDocTemplate that reacts to UseTemplateMarker/LockTemplateMarker.'''
 
     def afterFlowable(self, flowable):
+        """Called by reportlab after each flowable. A marker chooses the template of the next page, or of all that follow. Errors only go to the log."""
         try:
             if isinstance(flowable, UseTemplateMarker):
                 # Force the very next page

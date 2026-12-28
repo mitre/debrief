@@ -8,6 +8,8 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with a table of all steps for each operation: time, status, agent, technique, command, and whether it found facts."""
+
     def __init__(self):
         super().__init__()
         self.id = 'steps-table'
@@ -17,6 +19,12 @@ class DebriefReportSection(BaseReportSection):
                            'whether the command run discovered any facts.'
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build a title and a table of steps for each operation.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; operations is used here
+        :return: list of flowables, empty without operations in kwargs
+        """
         flowable_list = []
         if 'operations' in kwargs:
             operations = kwargs.get('operations', [])
@@ -31,6 +39,7 @@ class DebriefReportSection(BaseReportSection):
         return flowable_list
 
     def _generate_op_steps_table(self, operation):
+        """Build the table with one row for each step of the operation, in the order of its chain. Facts is Yes if a fact of the step has a score above 0."""
         steps = [['Time', 'Status', 'Agent', 'Tactic', 'Technique', 'Name', 'Command', 'Facts']]
         for link in operation.chain:
             tactic = getattr(getattr(link, 'ability', None), 'tactic', '') or ''

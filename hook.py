@@ -15,6 +15,10 @@ log = logging.getLogger('debrief_hook')
 
 
 async def enable(services):
+    """Read the settings of the plugin, add its routes and folders to the server, and warn if the file with the ATT&CK data is missing.
+
+    :param services: services of Caldera by name
+    """
     BaseWorld.apply_config('debrief', BaseWorld.strip_yml('plugins/debrief/conf/default.yml')[0])
     app = services.get('app_svc').application
     debrief_gui = DebriefGui(services)

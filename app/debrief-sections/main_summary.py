@@ -6,6 +6,8 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection
 
 
 class DebriefReportSection(BaseReportSection):
+    """First section of every report: title, time of the report, and what the document is about."""
+
     def __init__(self):
         super().__init__()
         self.id = 'main-summary'
@@ -18,6 +20,12 @@ class DebriefReportSection(BaseReportSection):
                            'review of each specific operation ran.'
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build the start of the report. Changes the style Heading1 of the given styles for its title.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; not used here
+        :return: list with one group of flowables
+        """
         title = styles['Heading1']
         title.fontName = 'Helvetica-Bold'
         title.textColor = 'maroon'

@@ -6,6 +6,8 @@ from plugins.debrief.app.utility.base_report_section import BaseReportSection
 
 
 class DebriefReportSection(BaseReportSection):
+    """Section of the report with a table of the agents of the operations. The table of facts links to its rows."""
+
     def __init__(self):
         super().__init__()
         self.id = 'agents'
@@ -17,6 +19,12 @@ class DebriefReportSection(BaseReportSection):
                            'executable.'
 
     async def generate_section_elements(self, styles, **kwargs):
+        """Build the table with one row for each agent.
+
+        :param styles: style sheet of the report, by name of the style
+        :param kwargs: what the report gives to every section; agents is used here
+        :return: list of flowables: title with description, and the table; empty without agents in kwargs
+        """
         flowable_list = []
         if 'agents' in kwargs:
             flowable_list.append(self.generate_section_title_and_description(styles))

@@ -109,16 +109,23 @@ class DebriefService(BaseService):
             graph_output['nodes'].append(dict(name=operation.name, type='operation', id=op_id, img='operation',
                                               timestamp=self._format_timestamp(operation.created)))
             op_nodes, op_links = [], []
+            nodes_by_fact = {}
             all_facts = await operation.all_facts()
             for fact in all_facts:
-                id_store['fact' + fact.unique] = node_id = max(id_store.values()) + 1
-                node = dict(name=fact.trait, id=node_id, type='fact', operation=op_id,
-                            attrs=self._get_pub_attrs(fact), img='fact',
-                            timestamp=fact.created.strftime('%Y-%m-%dT%H:%M:%S'))
-                op_nodes.append(node)
+                node = nodes_by_fact.get(fact.unique)
+                if node:
+                    # the fact source and the operation may both hold it, for example when a user adds a relationship
+                    self._add_lists(node['attrs'], self._get_pub_attrs(fact))
+                else:
+                    id_store['fact' + fact.unique] = node_id = max(id_store.values()) + 1
+                    node = dict(name=fact.trait, id=node_id, type='fact', operation=op_id,
+                                attrs=self._get_pub_attrs(fact), img='fact',
+                                timestamp=fact.created.strftime('%Y-%m-%dT%H:%M:%S'))
+                    op_nodes.append(node)
+                    nodes_by_fact[fact.unique] = node
 
                 if operation.source and fact in operation.source.facts:
-                    d3_link = dict(source=op_id, target=node_id, type='relationship')
+                    d3_link = dict(source=op_id, target=node['id'], type='relationship')
                     op_links.append(d3_link)
 
             all_relationships = await operation.all_relationships()
@@ -235,6 +242,13 @@ class DebriefService(BaseService):
             temp.append(lnk)
         filtered_fact['links'] = temp
         return filtered_fact
+
+    @staticmethod
+    def _add_lists(attrs, others):
+        """Add what the lists of the same fact hold, such as who found it. The lists of the facts themselves stay as they are."""
+        for name, value in others.items():
+            if isinstance(value, list):
+                attrs[name] = attrs[name] + [item for item in value if item not in attrs[name]]
 
     @staticmethod
     def _get_by_prop_order(chain, prop):

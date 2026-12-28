@@ -347,6 +347,27 @@ class TestBuildFactD3:
                 assert len(lines) == len(left) + (2 if 'whole' in shown else 0)
 
     @pytest.mark.asyncio
+    async def test_a_fact_that_is_held_twice_is_drawn_once(self, mock_services, make_operation, make_fact, make_source):
+        """The fact source gives a fact, and the operation holds it too when a user adds a relationship of it. Its node has the lists of both, and the
+        relationship begins there. The same fact of another operation has a node of its own."""
+        svc = _svc(mock_services)
+        given = [make_fact(trait='host.user', unique='f1', links=['one']), make_fact(trait='host.password', unique='f2')]
+        own = [make_fact(trait='host.user', unique='f1', source='op-1', links=['one', 'two'], collected_by=['paw']),
+               make_fact(trait='host.password', unique='f2', source='op-1')]
+        rel = SimpleNamespace(edge='has_password', source=own[0], target=own[1])
+        operations = {name: make_operation(op_id=name, facts=given + own, relationships=[rel], source=make_source(facts=given)) for name in ('op-1', 'op-2')}
+        mock_services['data_svc'].locate.side_effect = lambda _, match: [operations[match['id']]]
+
+        graph = await svc.build_fact_d3(list(operations))
+        for name in operations:
+            nodes = [node for node in graph['nodes'] if node['type'] == 'fact' and node['operation'] == name]
+            assert [node['name'] for node in nodes] == ['host.user', 'host.password']
+            assert (nodes[0]['attrs']['links'], nodes[0]['attrs']['collected_by']) == (['one', 'two'], ['paw'])
+            ids = [node['id'] for node in nodes]
+            assert [(lnk['source'], lnk['target']) for lnk in graph['links'] if lnk['target'] in ids] == [(name, ids[0]), (name, ids[1]), tuple(ids)]
+        assert (given[0].links, given[0].collected_by) == (['one'], []), 'the stored fact stays as it is'
+
+    @pytest.mark.asyncio
     async def test_operation_without_fact_source(self, mock_services, make_operation, make_fact):
         """Its facts are drawn all the same, each with a line from the operation."""
         svc = _svc(mock_services)

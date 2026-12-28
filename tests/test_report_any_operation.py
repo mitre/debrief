@@ -220,15 +220,16 @@ async def test_every_heading_fits_its_column(gui, operation, monkeypatch):
             await _build(gui, changed, [section])
             for table in _data_tables(story):
                 table.wrap(*letter)
-                room = []  # each heading, its style and its width. One without a text is a part of the one before it
-                for heading, style, width in zip(table._cellvalues[0], table._cellStyles[0], table._colWidths):
-                    if heading == '':
-                        room[-1][2] += width
-                    elif isinstance(heading, str):
-                        room.append([heading, style, width])
-                headings += len(room)
-                failures.update(f'{section}: {heading}, with a long {name} of the {kind}' for heading, style, width in room
-                                if style.leftPadding + stringWidth(heading, style.fontname, style.fontsize) > width)
+                for names, styles in zip(table._cellvalues[:table.repeatRows or 1], table._cellStyles):
+                    room = []  # each heading, its style and its width. One without a text is a part of the one before it
+                    for heading, style, width in zip(names, styles, table._colWidths):
+                        if heading == '' and room:
+                            room[-1][2] += width
+                        elif isinstance(heading, str):
+                            room.append([heading, style, width])
+                    headings += len(room)
+                    failures.update(f'{section}: {heading}, with a long {name} of the {kind}' for heading, style, width in room
+                                    if style.leftPadding + stringWidth(heading, style.fontname, style.fontsize) > width)
 
     assert headings >= MIN_COLUMNS
     assert sorted(failures) == []
